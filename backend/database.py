@@ -83,6 +83,27 @@ def save_access_log(
 
     connection.commit()
     connection.close()
+    
+def get_user_access_logs(username):
+
+    connection = sqlite3.connect(DATABASE_PATH)
+    connection.row_factory = sqlite3.Row
+
+    cursor = connection.cursor()
+
+    cursor.execute("""
+        SELECT *
+        FROM access_logs
+        WHERE username = ?
+        ORDER BY id DESC
+    """, (username,))
+
+    logs = cursor.fetchall()
+
+    connection.close()
+
+    return [dict(log) for log in logs]    
+
 
 def get_access_logs():
 

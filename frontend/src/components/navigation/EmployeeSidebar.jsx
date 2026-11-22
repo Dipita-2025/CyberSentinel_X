@@ -9,6 +9,7 @@ import {
   ShieldCheck,
   X,
 } from "lucide-react";
+import { Logo } from "../ui";
 
 const NAVIGATION_ITEMS = [
   { label: "Overview", path: "/employee/dashboard", icon: LayoutDashboard },
@@ -17,7 +18,6 @@ const NAVIGATION_ITEMS = [
     path: "/employee/applications",
     icon: AppWindow,
   },
-  { label: "My Information", path: "/employee/information", icon: Users },
   { label: "Request Access", path: "/employee/request-access", icon: Send },
   { label: "My Access History", path: "/employee/history", icon: History },
   { label: "Profile", path: "/profile", icon: UserRound },
@@ -38,25 +38,14 @@ const EmployeeSidebar = ({ isOpen = true, onClose }) => {
       <aside
         className={`
           fixed inset-y-0 left-0 z-50 flex w-64 flex-col
-          border-r border-border bg-sidebar
-          transition-transform duration-300
-          lg:static lg:z-auto lg:translate-x-0
+border-r border-border bg-sidebar
+transition-transform duration-300
+lg:fixed lg:z-auto lg:translate-x-0
           ${isOpen ? "translate-x-0" : "-translate-x-full"}
         `}
       >
         <div className="flex h-18 shrink-0 items-center justify-between border-b border-border px-5">
-          <div className="flex items-center gap-3">
-            <div className="flex size-10 items-center justify-center rounded-xl bg-accent text-primary-text">
-              <ShieldCheck size={23} />
-            </div>
-
-            <div>
-              <h1 className="text-base font-bold text-primary-text">
-                CyberSentinel
-              </h1>
-              <p className="text-caption text-muted">Security Platform</p>
-            </div>
-          </div>
+          <Logo />
 
           <button
             type="button"

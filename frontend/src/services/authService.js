@@ -31,6 +31,11 @@ const getCurrentUser = async () => {
   return savedUser;
 };
 
+const getMyApplications = async () => {
+  const response = await api.get("/my-applications");
+  return response.data;
+};
+
 const logout = () => {
   localStorage.removeItem("access_token");
   localStorage.removeItem("auth_user");
@@ -39,7 +44,7 @@ const logout = () => {
 const authService = {
   login,
   getCurrentUser,
+  getMyApplications,
   logout,
 };
-
 export default authService;

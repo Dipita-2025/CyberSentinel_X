@@ -13,6 +13,7 @@ import {
   UserRound,
   X,
 } from "lucide-react";
+import { Logo } from "../ui";
 
 const NAVIGATION_ITEMS = [
   {
@@ -92,18 +93,7 @@ const AdminSidebar = ({ isOpen = true, onClose }) => {
       >
         {/* Brand */}
         <div className="flex h-18 shrink-0 items-center justify-between border-b border-border px-5">
-          <div className="flex items-center gap-3">
-            <div className="flex size-10 items-center justify-center rounded-xl bg-accent text-primary-text">
-              <ShieldCheck size={23} />
-            </div>
-
-            <div>
-              <h1 className="text-base font-bold text-primary-text">
-                CyberSentinel
-              </h1>
-              <p className="text-caption text-muted">Security Platform</p>
-            </div>
-          </div>
+          <Logo />
 
           <button
             type="button"

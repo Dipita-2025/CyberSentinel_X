@@ -20,6 +20,7 @@ from database import (
     seed_initial_applications,
     seed_initial_permissions,
     save_access_log,
+    get_user_access_logs,
     get_access_logs,
     get_user_by_username,
     check_application_permission,
@@ -284,6 +285,20 @@ def logs(current_user: dict = Depends(require_admin)):
         "total_logs": len(access_logs),
         "logs": access_logs
     }
+    
+@app.get("/my-access-history")
+def my_access_history(
+    current_user: dict = Depends(get_current_user)
+):
+    username = current_user["sub"]
+
+    access_logs = get_user_access_logs(username)
+
+    return {
+        "username": username,
+        "total_logs": len(access_logs),
+        "logs": access_logs
+    }
 
 @app.post("/hello")
 def hello():
@@ -313,10 +328,11 @@ def access(
 
     # Check that exactly 70 features were provided
     if len(features) != len(feature_columns):
-        return {
-            "error": f"Expected {len(feature_columns)} network features, "
-                     f"but received {len(features)}."
-        }
+        raise HTTPException(
+            status_code=422,
+            detail=f"Expected {len(feature_columns)} network features, "
+                f"but received {len(features)}."
+        )
 
     # Get real ML prediction from XGBoost
     ml_result = predict_risk(features)

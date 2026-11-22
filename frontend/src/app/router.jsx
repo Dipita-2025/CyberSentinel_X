@@ -22,8 +22,19 @@ import {
   SecurityAnalytics,
 } from "../pages/admin";
 import AnalystOverview from "../pages/analyst/AnalystOverview";
-import DeveloperOverview from "../pages/developer/DeveloperOverview";
-import EmployeeOverview from "../pages/employee/EmployeeOverview";
+import {
+  DeveloperOverview,
+  DeveloperApplications,
+  SourceCodeManagement,
+  DeveloperRequestAccess,
+  DeveloperAccessHistory,
+} from "../pages/developer";
+import {
+  EmployeeOverview,
+  RequestAccess,
+  AvailableApplications,
+  MyAccessHistory,
+} from "../pages/employee";
 
 const router = createBrowserRouter([
   {
@@ -98,6 +109,22 @@ const router = createBrowserRouter([
                 path: "/developer/dashboard",
                 element: <DeveloperOverview />,
               },
+              {
+                path: "/developer/applications",
+                element: <DeveloperApplications />,
+              },
+              {
+                path: "/developer/source-code",
+                element: <SourceCodeManagement />,
+              },
+              {
+                path: "/developer/request-access",
+                element: <DeveloperRequestAccess />,
+              },
+              {
+                path: "/developer/history",
+                element: <DeveloperAccessHistory />,
+              },
             ],
           },
           {
@@ -106,6 +133,18 @@ const router = createBrowserRouter([
               {
                 path: "/employee/dashboard",
                 element: <EmployeeOverview />,
+              },
+              {
+                path: "/employee/request-access",
+                element: <RequestAccess />,
+              },
+              {
+                path: "/employee/applications",
+                element: <AvailableApplications />,
+              },
+              {
+                path: "/employee/history",
+                element: <MyAccessHistory />,
               },
             ],
           },
