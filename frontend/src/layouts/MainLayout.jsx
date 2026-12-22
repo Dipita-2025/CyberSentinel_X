@@ -17,7 +17,7 @@ const WORKSPACE_CONFIG = {
     title: "Admin Workspace",
     Sidebar: AdminSidebar,
   },
-  "security analyst": {
+  security_analyst: {
     title: "Security Workspace",
     Sidebar: SecurityAnalystSidebar,
   },

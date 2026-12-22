@@ -1,9 +1,13 @@
 import { PieChart } from "../../../components/charts";
 
 const RISK_COLORS = {
+  HIGH: "var(--blocked)",
+  MEDIUM: "var(--review)",
+  LOW: "var(--allow)",
   ATTACK: "var(--blocked)",
   BENIGN: "var(--allow)",
 };
+
 const RiskDistributionChart = ({ data = [], loading = false }) => {
   const chartData = data.map((item) => ({
     ...item,

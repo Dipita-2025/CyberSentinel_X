@@ -6,9 +6,14 @@ const AccessLogFilters = ({
   onSearchChange,
   decision = "ALL",
   onDecisionChange,
+  threatLevel,
+  onThreatLevelChange,
   onClear,
 }) => {
-  const hasFilters = search.trim() !== "" || decision !== "ALL";
+  const hasFilters =
+    search.trim() !== "" ||
+    decision !== "ALL" ||
+    (threatLevel !== undefined && threatLevel !== "ALL");
 
   return (
     <div className="card-base flex flex-col gap-3 p-4 lg:flex-row lg:items-center">

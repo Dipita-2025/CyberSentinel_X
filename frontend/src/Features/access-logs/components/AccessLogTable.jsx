@@ -1,12 +1,22 @@
 import { DataTable } from "../../../components/tables";
 
-const AccessLogTable = ({ logs = [], loading = false }) => {
+const AccessLogTable = ({
+  logs = [],
+  loading = false,
+  showUsername = true,
+  title = "Access Logs",
+  description = "Complete history of access attempts across the platform",
+}) => {
   const columns = [
-    {
-      key: "username",
-      label: "Username",
-      sortable: true,
-    },
+    ...(showUsername
+      ? [
+          {
+            key: "username",
+            label: "Username",
+            sortable: true,
+          },
+        ]
+      : []),
     {
       key: "device",
       label: "Device",
@@ -66,11 +76,9 @@ const AccessLogTable = ({ logs = [], loading = false }) => {
   return (
     <section className="card-base min-w-0 p-4 sm:p-5">
       <div className="mb-5">
-        <h3 className="text-head-sec text-primary-text">Access Logs</h3>
+        <h3 className="text-head-sec text-primary-text">{title}</h3>
 
-        <p className="mt-1 text-caption text-muted">
-          Complete history of access attempts across the platform
-        </p>
+        <p className="mt-1 text-caption text-muted">{description}</p>
       </div>
 
       <DataTable

@@ -93,6 +93,14 @@ def get_current_user(
         "sub": user["username"],
         "role": user["role"]
     }
+    
+@app.get("/get-user")
+def get_user(current_user: dict = Depends(get_current_user)):
+    return {
+        "message": "User details fetched successfully",
+        "username": current_user["sub"],
+        "role": current_user["role"]
+    }
 
 def require_admin(
     current_user: dict = Depends(get_current_user)
@@ -331,7 +339,7 @@ def hello():
 @app.post("/access")
 def access(
     request: AccessRequest,
-    current_user: dict = Depends(get_current_user)
+    current_user: dict = Depends(require_admin)
 ):
     if not check_application_permission(
         current_user["role"],

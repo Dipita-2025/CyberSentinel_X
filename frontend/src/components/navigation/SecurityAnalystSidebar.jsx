@@ -38,7 +38,7 @@ const SecurityAnalystSidebar = ({ isOpen = true, onClose }) => {
           fixed inset-y-0 left-0 z-50 flex w-64 flex-col
           border-r border-border bg-sidebar
           transition-transform duration-300
-          lg:static lg:z-auto lg:translate-x-0
+          lg:fixed lg:z-auto lg:translate-x-0
           ${isOpen ? "translate-x-0" : "-translate-x-full"}
         `}
       >
