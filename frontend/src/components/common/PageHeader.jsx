@@ -1,4 +1,5 @@
 import { useLocation } from "react-router-dom";
+import { useSelector } from "react-redux";
 
 const PAGE_CONFIG = {
   "/admin/dashboard": {
@@ -46,10 +47,74 @@ const PAGE_CONFIG = {
     subtitle: "Manage your platform configuration.",
     section: "System",
   },
+  "/analyst/dashboard": {
+    title: "Overview",
+    subtitle: "Monitor your security operations at a glance.",
+    section: "Security",
+  },
+  "/analyst/threats": {
+    title: "Threat Monitoring",
+    subtitle: "Monitor access threats, risk levels and security decisions.",
+    section: "Security",
+  },
+  "/analyst/analytics": {
+    title: "ML Analytics",
+    subtitle: "Analyze machine learning risk predictions and security trends.",
+    section: "Security",
+  },
+  "/developer/dashboard": {
+    title: "Overview",
+    subtitle: "Monitor your development workspace.",
+    section: "Developer",
+  },
+  "/developer/applications": {
+    title: "Applications",
+    subtitle: "Explore and manage your registered applications.",
+    section: "Developer",
+  },
+  "/developer/source-code": {
+    title: "Source Code Management",
+    subtitle: "Manage source code and application integrations.",
+    section: "Developer",
+  },
+  "/developer/request-access": {
+    title: "Request Access",
+    subtitle: "Request permissions for protected resources.",
+    section: "Developer",
+  },
+  "/developer/history": {
+    title: "Access History",
+    subtitle: "Review your previous access requests and decisions.",
+    section: "Developer",
+  },
+  "/employee/dashboard": {
+    title: "Overview",
+    subtitle: "Your secure workspace at a glance.",
+    section: "Employee",
+  },
+  "/employee/request-access": {
+    title: "Request Access",
+    subtitle: "Request access to protected applications.",
+    section: "Employee",
+  },
+  "/employee/applications": {
+    title: "Available Applications",
+    subtitle: "Explore applications available to you.",
+    section: "Employee",
+  },
+  "/employee/history": {
+    title: "Access History",
+    subtitle: "Track your access requests and their decisions.",
+    section: "Employee",
+  },
 };
 
 const PageHeader = () => {
   const location = useLocation();
+
+  const lastUpdated = useSelector((state) => state.analytics.lastUpdated);
+
+  const isAnalystPage = location.pathname.startsWith("/analyst/");
 
   const page = PAGE_CONFIG[location.pathname] || {
     title: "CyberSentinel",
@@ -67,7 +132,15 @@ const PageHeader = () => {
 
       <h1 className="text-head-page text-primary-text">{page.title}</h1>
 
-      <p className="mt-2 text-body text-muted">{page.subtitle}</p>
+      <div className="mt-2 flex flex-wrap items-center gap-3">
+        <p className="text-body text-muted">{page.subtitle}</p>
+
+        {isAnalystPage && lastUpdated && (
+          <span className="text-caption text-muted">
+            Last updated: {new Date(lastUpdated).toLocaleTimeString()}
+          </span>
+        )}
+      </div>
     </div>
   );
 };

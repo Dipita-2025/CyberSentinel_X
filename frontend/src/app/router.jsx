@@ -21,7 +21,11 @@ import {
   AccessLogs,
   SecurityAnalytics,
 } from "../pages/admin";
-import AnalystOverview from "../pages/analyst/AnalystOverview";
+import {
+  AnalystOverview,
+  ThreatMonitoring,
+  MLAnalytics,
+} from "../pages/analyst";
 import {
   DeveloperOverview,
   DeveloperApplications,
@@ -94,11 +98,19 @@ const router = createBrowserRouter([
             ],
           },
           {
-            element: <RoleRoute allowedRoles={["security analyst"]} />,
+            element: <RoleRoute allowedRoles={["security_analyst"]} />,
             children: [
               {
                 path: "/analyst/dashboard",
                 element: <AnalystOverview />,
+              },
+              {
+                path: "/analyst/threats",
+                element: <ThreatMonitoring />,
+              },
+              {
+                path: "/analyst/analytics",
+                element: <MLAnalytics />,
               },
             ],
           },

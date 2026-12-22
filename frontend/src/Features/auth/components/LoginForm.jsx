@@ -12,11 +12,10 @@ import authService from "../../../services/authService";
 
 const ROLE_ROUTES = {
   admin: "/admin/dashboard",
-  "security analyst": "/analyst/dashboard",
+  security_analyst: "/analyst/dashboard",
   developer: "/developer/dashboard",
   employee: "/employee/dashboard",
 };
-
 const LoginForm = () => {
   const dispatch = useDispatch();
   const navigate = useNavigate();

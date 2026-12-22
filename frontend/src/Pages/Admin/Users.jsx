@@ -26,6 +26,7 @@ const Users = () => {
   const [search, setSearch] = useState("");
   const [role, setRole] = useState("all");
   const [loading, setLoading] = useState(true);
+
   const handleEditUser = (user) => {
     setSelectedUser(user);
   };

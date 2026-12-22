@@ -6,7 +6,7 @@ const RoleRedirect = () => {
 
   const dashboardRoutes = {
     admin: "/admin/dashboard",
-    "security analyst": "/analyst/dashboard",
+    security_analyst: "/analyst/dashboard",
     developer: "/developer/dashboard",
     employee: "/employee/dashboard",
   };
