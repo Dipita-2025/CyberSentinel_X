@@ -113,6 +113,19 @@ def require_admin(
 
     return current_user
 
+
+def require_admin_or_analyst(
+    current_user: dict = Depends(get_current_user)
+):
+    if current_user.get("role") not in ["admin", "security_analyst"]:
+        raise HTTPException(
+            status_code=403,
+            detail="Admin or Security Analyst access required"
+        )
+
+    return current_user
+
+
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
@@ -284,8 +297,11 @@ def test():
         "message": "Test endpoint is working"
     }
 
+
 @app.get("/logs")
-def logs(current_user: dict = Depends(require_admin)):
+def logs(
+    current_user: dict = Depends(require_admin_or_analyst)
+):
     access_logs = get_access_logs()
 
     return {
@@ -307,6 +323,9 @@ def my_access_history(
         "total_logs": len(access_logs),
         "logs": access_logs
     }
+
+
+
 
 @app.post("/hello")
 def hello():
