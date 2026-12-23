@@ -11,7 +11,6 @@ DATABASE_PATH = (
 )
 
 
-
 def create_database():
 
     DATABASE_PATH.parent.mkdir(parents=True, exist_ok=True)
@@ -37,7 +36,24 @@ def create_database():
         )
     """)
 
-    # Check existing columns
+    # Create network_flow_logs table
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS network_flow_logs (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            src_ip TEXT,
+            dst_ip TEXT,
+            src_port INTEGER,
+            dst_port INTEGER,
+            protocol TEXT,
+            flow_duration REAL,
+            prediction TEXT,
+            attack_probability REAL,
+            ml_risk REAL,
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+        )
+    """)
+
+    # Check existing access_logs columns
     cursor.execute("PRAGMA table_info(access_logs)")
     existing_columns = [
         column[1] for column in cursor.fetchall()
@@ -58,9 +74,6 @@ def create_database():
 
     connection.commit()
     connection.close()
-
-
-
 
 
 def save_access_log(
@@ -107,7 +120,8 @@ def save_access_log(
 
     connection.commit()
     connection.close()
-    
+
+
 def get_user_access_logs(username):
 
     connection = sqlite3.connect(DATABASE_PATH)
@@ -126,13 +140,12 @@ def get_user_access_logs(username):
 
     connection.close()
 
-    return [dict(log) for log in logs]    
+    return [dict(log) for log in logs]
 
 
 def get_access_logs():
 
     connection = sqlite3.connect(DATABASE_PATH)
-
     connection.row_factory = sqlite3.Row
 
     cursor = connection.cursor()
@@ -149,10 +162,10 @@ def get_access_logs():
 
     return [dict(log) for log in logs]
 
+
 def create_users_table():
 
     connection = sqlite3.connect(DATABASE_PATH)
-
     cursor = connection.cursor()
 
     cursor.execute("""
@@ -167,12 +180,6 @@ def create_users_table():
 
     connection.commit()
     connection.close()
-
-# if __name__ == "__main__":
-#     create_database()
-#     create_users_table()
-#     print("Database and users table created successfully.")
-
 
 
 def create_user(username, password_hash, role="user"):
@@ -203,20 +210,20 @@ def create_user(username, password_hash, role="user"):
         return True
 
     except sqlite3.IntegrityError:
-        # Username already exists
         return False
 
     finally:
         connection.close()
 
 
-
 def get_user_by_username(username):
+
     connection = sqlite3.connect(DATABASE_PATH)
     connection.row_factory = sqlite3.Row
 
     try:
         cursor = connection.cursor()
+
         cursor.execute(
             "SELECT * FROM users WHERE username = ?",
             (username,)
@@ -230,6 +237,7 @@ def get_user_by_username(username):
 
 
 def create_rbac_tables():
+
     connection = sqlite3.connect(DATABASE_PATH)
 
     try:
@@ -278,6 +286,7 @@ def create_rbac_tables():
 
 
 def seed_initial_roles():
+
     connection = sqlite3.connect(DATABASE_PATH)
 
     try:
@@ -303,8 +312,8 @@ def seed_initial_roles():
         connection.close()
 
 
-
 def seed_initial_applications():
+
     connection = sqlite3.connect(DATABASE_PATH)
 
     try:
@@ -330,6 +339,7 @@ def seed_initial_applications():
 
 
 def seed_initial_permissions():
+
     connection = sqlite3.connect(DATABASE_PATH)
 
     try:
@@ -377,6 +387,7 @@ def seed_initial_permissions():
 
 
 def check_application_permission(role_name, app_name):
+
     connection = sqlite3.connect(DATABASE_PATH)
 
     try:
@@ -404,12 +415,314 @@ def check_application_permission(role_name, app_name):
         connection.close()
 
 
+def get_all_roles():
+
+    connection = sqlite3.connect(DATABASE_PATH)
+    connection.row_factory = sqlite3.Row
+
+    try:
+        cursor = connection.cursor()
+
+        cursor.execute("""
+            SELECT role_id, role_name, description
+            FROM roles
+            ORDER BY role_id
+        """)
+
+        roles = cursor.fetchall()
+
+        return [dict(role) for role in roles]
+
+    finally:
+        connection.close()
+
+
+def get_all_users():
+
+    connection = sqlite3.connect(DATABASE_PATH)
+    connection.row_factory = sqlite3.Row
+
+    try:
+        cursor = connection.cursor()
+
+        cursor.execute("""
+            SELECT id, username, role, created_at
+            FROM users
+            ORDER BY id
+        """)
+
+        users = cursor.fetchall()
+
+        return [dict(user) for user in users]
+
+    finally:
+        connection.close()
+
+
+def update_user_role(username, role_name):
+
+    connection = sqlite3.connect(DATABASE_PATH)
+
+    try:
+        cursor = connection.cursor()
+
+        # Check whether the requested role exists
+        cursor.execute("""
+            SELECT role_id FROM roles
+            WHERE role_name = ?
+        """, (role_name,))
+
+        if cursor.fetchone() is None:
+            return "role_not_found"
+
+        # Check whether the user exists
+        cursor.execute("""
+            SELECT role FROM users
+            WHERE username = ?
+        """, (username,))
+
+        user = cursor.fetchone()
+
+        if user is None:
+            return "user_not_found"
+
+        current_role = user[0]
+
+        # Prevent demoting the last admin
+        if current_role == "admin" and role_name != "admin":
+
+            cursor.execute("""
+                SELECT COUNT(*) FROM users
+                WHERE role = 'admin'
+            """)
+
+            admin_count = cursor.fetchone()[0]
+
+            if admin_count <= 1:
+                return "last_admin"
+
+        # Update the role
+        cursor.execute("""
+            UPDATE users
+            SET role = ?
+            WHERE username = ?
+        """, (role_name, username))
+
+        connection.commit()
+        return "success"
+
+    finally:
+        connection.close()
+
+
+def create_role(role_name, description):
+
+    connection = sqlite3.connect(DATABASE_PATH)
+
+    try:
+        cursor = connection.cursor()
+
+        cursor.execute(
+            "INSERT INTO roles (role_name, description) VALUES (?, ?)",
+            (role_name, description)
+        )
+
+        connection.commit()
+        return True
+
+    except sqlite3.IntegrityError:
+        return False
+
+    finally:
+        connection.close()
+
+
+def grant_permission(role_name, app_name):
+
+    connection = sqlite3.connect(DATABASE_PATH)
+
+    try:
+        cursor = connection.cursor()
+
+        cursor.execute("""
+            SELECT role_id FROM roles
+            WHERE role_name = ?
+        """, (role_name,))
+
+        role = cursor.fetchone()
+
+        cursor.execute("""
+            SELECT app_id FROM applications
+            WHERE app_name = ?
+        """, (app_name,))
+
+        app = cursor.fetchone()
+
+        if role is None or app is None:
+            return False
+
+        cursor.execute("""
+            INSERT INTO role_permissions
+            (role_id, app_id, can_access)
+            VALUES (?, ?, 1)
+            ON CONFLICT(role_id, app_id)
+            DO UPDATE SET can_access = 1
+        """, (role[0], app[0]))
+
+        connection.commit()
+        return True
+
+    finally:
+        connection.close()
+
+
+def revoke_permission(role_name, app_name):
+
+    connection = sqlite3.connect(DATABASE_PATH)
+
+    try:
+        cursor = connection.cursor()
+
+        cursor.execute("""
+            SELECT role_id FROM roles
+            WHERE role_name = ?
+        """, (role_name,))
+
+        role = cursor.fetchone()
+
+        cursor.execute("""
+            SELECT app_id FROM applications
+            WHERE app_name = ?
+        """, (app_name,))
+
+        app = cursor.fetchone()
+
+        if role is None or app is None:
+            return False
+
+        cursor.execute("""
+            UPDATE role_permissions
+            SET can_access = 0
+            WHERE role_id = ? AND app_id = ?
+        """, (role[0], app[0]))
+
+        connection.commit()
+
+        return cursor.rowcount > 0
+
+    finally:
+        connection.close()
+
+
+def get_all_applications():
+
+    connection = sqlite3.connect(DATABASE_PATH)
+    connection.row_factory = sqlite3.Row
+
+    try:
+        cursor = connection.cursor()
+
+        cursor.execute("""
+            SELECT app_id, app_name, description
+            FROM applications
+            ORDER BY app_id
+        """)
+
+        applications = cursor.fetchall()
+
+        return [dict(app) for app in applications]
+
+    finally:
+        connection.close()
+
+
+def create_application(app_name, description):
+
+    connection = sqlite3.connect(DATABASE_PATH)
+
+    try:
+        cursor = connection.cursor()
+
+        cursor.execute(
+            """
+            INSERT INTO applications (app_name, description)
+            VALUES (?, ?)
+            """,
+            (app_name, description)
+        )
+
+        connection.commit()
+        return True
+
+    except sqlite3.IntegrityError:
+        return False
+
+    finally:
+        connection.close()
+
+
+def get_role_permissions(role_name):
+
+    connection = sqlite3.connect(DATABASE_PATH)
+    connection.row_factory = sqlite3.Row
+
+    try:
+        cursor = connection.cursor()
+
+        cursor.execute("""
+            SELECT
+                r.role_name,
+                a.app_name,
+                rp.can_access
+            FROM roles r
+            LEFT JOIN role_permissions rp
+                ON r.role_id = rp.role_id
+            LEFT JOIN applications a
+                ON rp.app_id = a.app_id
+            WHERE r.role_name = ?
+        """, (role_name,))
+
+        permissions = cursor.fetchall()
+
+        if not permissions:
+            return None
+
+        return [dict(permission) for permission in permissions]
+
+    finally:
+        connection.close()
+
+
+def rename_user(old_username, new_username):
+
+    connection = sqlite3.connect(DATABASE_PATH)
+
+    try:
+        cursor = connection.cursor()
+
+        cursor.execute("""
+            UPDATE users
+            SET username = ?
+            WHERE username = ?
+        """, (new_username, old_username))
+
+        connection.commit()
+
+        return cursor.rowcount > 0
+
+    except sqlite3.IntegrityError:
+        return False
+
+    finally:
+        connection.close()
 
 
 if __name__ == "__main__":
+
     create_database()
     create_users_table()
     create_rbac_tables()
+
     seed_initial_roles()
     seed_initial_applications()
     seed_initial_permissions()
@@ -465,7 +778,55 @@ if __name__ == "__main__":
         )
     )
 
-def get_all_roles():
+def save_network_flow_log(
+    src_ip,
+    dst_ip,
+    src_port,
+    dst_port,
+    protocol,
+    flow_duration,
+    prediction,
+    attack_probability,
+    ml_risk
+):
+    connection = sqlite3.connect(DATABASE_PATH)
+
+    try:
+        cursor = connection.cursor()
+
+        cursor.execute("""
+            INSERT INTO network_flow_logs (
+                src_ip,
+                dst_ip,
+                src_port,
+                dst_port,
+                protocol,
+                flow_duration,
+                prediction,
+                attack_probability,
+                ml_risk
+            )
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+        """, (
+            src_ip,
+            dst_ip,
+            src_port,
+            dst_port,
+            protocol,
+            flow_duration,
+            prediction,
+            attack_probability,
+            ml_risk
+        ))
+
+        connection.commit()
+
+    finally:
+        connection.close()
+
+
+def get_network_flow_logs():
+
     connection = sqlite3.connect(DATABASE_PATH)
     connection.row_factory = sqlite3.Row
 
@@ -473,288 +834,14 @@ def get_all_roles():
         cursor = connection.cursor()
 
         cursor.execute("""
-            SELECT role_id, role_name, description
-            FROM roles
-            ORDER BY role_id
+            SELECT *
+            FROM network_flow_logs
+            ORDER BY id DESC
         """)
 
-        roles = cursor.fetchall()
+        logs = cursor.fetchall()
 
-        return [dict(role) for role in roles]
-
-    finally:
-        connection.close()
-
-
-def get_all_users():
-    connection = sqlite3.connect(DATABASE_PATH)
-    connection.row_factory = sqlite3.Row
-
-    try:
-        cursor = connection.cursor()
-
-        cursor.execute("""
-            SELECT id, username, role, created_at
-            FROM users
-            ORDER BY id
-        """)
-
-        users = cursor.fetchall()
-
-        return [dict(user) for user in users]
-
-    finally:
-        connection.close()
-
-
-
-
-def update_user_role(username, role_name):
-    connection = sqlite3.connect(DATABASE_PATH)
-
-    try:
-        cursor = connection.cursor()
-
-        # Check whether the requested role exists
-        cursor.execute("""
-            SELECT role_id FROM roles
-            WHERE role_name = ?
-        """, (role_name,))
-
-        if cursor.fetchone() is None:
-            return "role_not_found"
-
-        # Check whether the user exists
-        cursor.execute("""
-            SELECT role FROM users
-            WHERE username = ?
-        """, (username,))
-
-        user = cursor.fetchone()
-
-        if user is None:
-            return "user_not_found"
-
-        current_role = user[0]
-
-        # Prevent demoting the last admin
-        if current_role == "admin" and role_name != "admin":
-            cursor.execute("""
-                SELECT COUNT(*) FROM users
-                WHERE role = 'admin'
-            """)
-
-            admin_count = cursor.fetchone()[0]
-
-            if admin_count <= 1:
-                return "last_admin"
-
-        # Update the role
-        cursor.execute("""
-            UPDATE users
-            SET role = ?
-            WHERE username = ?
-        """, (role_name, username))
-
-        connection.commit()
-        return "success"
-
-    finally:
-        connection.close()
-
-
-
-def create_role(role_name, description):
-    connection = sqlite3.connect(DATABASE_PATH)
-
-    try:
-        cursor = connection.cursor()
-
-        cursor.execute(
-            "INSERT INTO roles (role_name, description) VALUES (?, ?)",
-            (role_name, description)
-        )
-
-        connection.commit()
-        return True
-
-    except sqlite3.IntegrityError:
-        return False
-
-    finally:
-        connection.close()    
-
-
-
-def grant_permission(role_name, app_name):
-    connection = sqlite3.connect(DATABASE_PATH)
-
-    try:
-        cursor = connection.cursor()
-
-        cursor.execute("""
-            SELECT role_id FROM roles
-            WHERE role_name = ?
-        """, (role_name,))
-
-        role = cursor.fetchone()
-
-        cursor.execute("""
-            SELECT app_id FROM applications
-            WHERE app_name = ?
-        """, (app_name,))
-
-        app = cursor.fetchone()
-
-        if role is None or app is None:
-            return False
-
-        cursor.execute("""
-            INSERT INTO role_permissions
-            (role_id, app_id, can_access)
-            VALUES (?, ?, 1)
-            ON CONFLICT(role_id, app_id)
-            DO UPDATE SET can_access = 1
-        """, (role[0], app[0]))
-
-        connection.commit()
-        return True
-
-    finally:
-        connection.close()    
-
-
-def revoke_permission(role_name, app_name):
-    connection = sqlite3.connect(DATABASE_PATH)
-
-    try:
-        cursor = connection.cursor()
-
-        cursor.execute("""
-            SELECT role_id FROM roles
-            WHERE role_name = ?
-        """, (role_name,))
-
-        role = cursor.fetchone()
-
-        cursor.execute("""
-            SELECT app_id FROM applications
-            WHERE app_name = ?
-        """, (app_name,))
-
-        app = cursor.fetchone()
-
-        if role is None or app is None:
-            return False
-
-        cursor.execute("""
-            UPDATE role_permissions
-            SET can_access = 0
-            WHERE role_id = ? AND app_id = ?
-        """, (role[0], app[0]))
-
-        connection.commit()
-
-        return cursor.rowcount > 0
-
-    finally:
-        connection.close()
-
-
-def get_all_applications():
-    connection = sqlite3.connect(DATABASE_PATH)
-    connection.row_factory = sqlite3.Row
-
-    try:
-        cursor = connection.cursor()
-
-        cursor.execute("""
-            SELECT app_id, app_name, description
-            FROM applications
-            ORDER BY app_id
-        """)
-
-        applications = cursor.fetchall()
-
-        return [dict(app) for app in applications]
-
-    finally:
-        connection.close()
-
-
-def create_application(app_name, description):
-    connection = sqlite3.connect(DATABASE_PATH)
-
-    try:
-        cursor = connection.cursor()
-
-        cursor.execute(
-            """
-            INSERT INTO applications (app_name, description)
-            VALUES (?, ?)
-            """,
-            (app_name, description)
-        )
-
-        connection.commit()
-        return True
-
-    except sqlite3.IntegrityError:
-        return False
-
-    finally:
-        connection.close()
-
-
-def get_role_permissions(role_name):
-    connection = sqlite3.connect(DATABASE_PATH)
-    connection.row_factory = sqlite3.Row
-
-    try:
-        cursor = connection.cursor()
-
-        cursor.execute("""
-            SELECT
-                r.role_name,
-                a.app_name,
-                rp.can_access
-            FROM roles r
-            LEFT JOIN role_permissions rp
-                ON r.role_id = rp.role_id
-            LEFT JOIN applications a
-                ON rp.app_id = a.app_id
-            WHERE r.role_name = ?
-        """, (role_name,))
-
-        permissions = cursor.fetchall()
-
-        if not permissions:
-            return None
-
-        return [dict(permission) for permission in permissions]
-
-    finally:
-        connection.close()
-
-def rename_user(old_username, new_username):
-
-    connection = sqlite3.connect(DATABASE_PATH)
-
-    try:
-        cursor = connection.cursor()
-
-        cursor.execute("""
-            UPDATE users
-            SET username = ?
-            WHERE username = ?
-        """, (new_username, old_username))
-
-        connection.commit()
-
-        return cursor.rowcount > 0
-
-    except sqlite3.IntegrityError:
-        return False
+        return [dict(log) for log in logs]
 
     finally:
         connection.close()

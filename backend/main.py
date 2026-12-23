@@ -1,8 +1,15 @@
 
 from fastapi import FastAPI, HTTPException, Depends
+from fastapi import UploadFile, File
+from pathlib import Path
+from threading import Lock
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from fastapi.middleware.cors import CORSMiddleware
 from auth.security import hash_password
+from live_capture_worker import (
+    start_live_capture,
+    stop_live_capture
+)
 from schemas import (
     AccessRequest,
     LoginRequest,
@@ -22,6 +29,7 @@ from database import (
     save_access_log,
     get_user_access_logs,
     get_access_logs,
+    get_network_flow_logs,
     get_user_by_username,
     check_application_permission,
     get_all_roles,
@@ -34,7 +42,11 @@ from database import (
     get_all_users,
     update_user_role,
     create_user,
-    rename_user
+    rename_user,
+    update_user_role,
+    create_user,
+    rename_user,
+    get_network_flow_logs
 )
 
 from auth.security import verify_password, create_access_token, decode_access_token
@@ -54,6 +66,19 @@ from ml_model import predict_risk, feature_columns
 
 
 app = FastAPI()
+
+# Live network capture state
+
+capture_lock = Lock()
+
+capture_sniffer = None
+capture_session = None
+capture_running = False
+
+UPLOAD_FOLDER = Path(__file__).parent / "uploads"
+
+UPLOAD_FOLDER.mkdir(exist_ok=True)
+
 security = HTTPBearer(auto_error=False)
 
 # 1. Configure CORS
@@ -284,6 +309,41 @@ def add_application(
         "app_name": request.app_name
     }
 
+# YOUR EXISTING CODE ABOVE
+
+
+# NEW CODE STARTS HERE
+
+@app.post("/upload-pcap")
+async def upload_pcap(file: UploadFile = File(...)):
+
+    if not file.filename.endswith(".pcap"):
+        raise HTTPException(
+            status_code=400,
+            detail="Only PCAP files are allowed"
+        )
+
+    file_path = UPLOAD_FOLDER / file.filename
+
+    contents = await file.read()
+
+    with open(file_path, "wb") as f:
+        f.write(contents)
+
+    return {
+        "message": "PCAP file uploaded successfully",
+        "filename": file.filename
+    }
+
+
+# YOUR EXISTING CODE CONTINUES HERE
+
+@app.get("/")
+def home():
+    return {
+        "message": "Secure Access Control API is running"
+    }
+
 @app.get("/")
 def home():
     return {
@@ -309,7 +369,94 @@ def logs(
         "total_logs": len(access_logs),
         "logs": access_logs
     }
-    
+
+
+@app.get("/network-flows")
+def get_network_flows(
+    current_user: dict = Depends(require_admin_or_analyst)
+):
+    network_flows = get_network_flow_logs()
+
+    return {
+        "username": current_user["sub"],
+        "total_flows": len(network_flows),
+        "network_flows": network_flows
+    }
+
+
+@app.post("/start-capture")
+def start_capture(
+    current_user: dict = Depends(require_admin_or_analyst)
+):
+    global capture_sniffer, capture_session, capture_running
+
+    with capture_lock:
+
+        if capture_running:
+            return {
+                "message": "Network capture is already running",
+                "status": "running"
+            }
+
+        try:
+            capture_sniffer, capture_session = start_live_capture()
+            capture_running = True
+
+            return {
+                "message": "Live network capture started successfully",
+                "status": "running"
+            }
+
+        except Exception as e:
+            raise HTTPException(
+                status_code=500,
+                detail=f"Could not start network capture: {str(e)}"
+            )
+
+
+@app.post("/stop-capture")
+def stop_capture(
+    current_user: dict = Depends(require_admin_or_analyst)
+):
+    global capture_sniffer, capture_session, capture_running
+
+    with capture_lock:
+
+        if not capture_running:
+            return {
+                "message": "Network capture is not running",
+                "status": "stopped"
+            }
+
+        try:
+            stop_live_capture(capture_sniffer, capture_session)
+
+            capture_sniffer = None
+            capture_session = None
+            capture_running = False
+
+            return {
+                "message": "Live network capture stopped successfully",
+                "status": "stopped"
+            }
+
+        except Exception as e:
+            raise HTTPException(
+                status_code=500,
+                detail=f"Could not stop network capture: {str(e)}"
+            )
+
+
+@app.get("/capture-status")
+def get_capture_status(
+    current_user: dict = Depends(require_admin_or_analyst)
+):
+    return {
+        "status": "running" if capture_running else "stopped",
+        "is_capturing": capture_running
+    }
+
+
 @app.get("/my-access-history")
 def my_access_history(
     current_user: dict = Depends(get_current_user)
