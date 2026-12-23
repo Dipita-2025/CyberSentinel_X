@@ -1,3 +1,4 @@
+
 import {
   ResponsiveContainer,
   AreaChart,
@@ -9,7 +10,7 @@ import {
   Legend,
 } from "recharts";
 
-const LineChart = ({ data = [] }) => {
+const LineChart = ({ data = [], xAxisKey = "date" }) => {
   return (
     <div className="h-72 w-full min-w-0">
       <ResponsiveContainer width="100%" height="100%">
@@ -21,11 +22,12 @@ const LineChart = ({ data = [] }) => {
           />
 
           <XAxis
-            dataKey="date"
+            dataKey={xAxisKey}
             stroke="var(--text-muted)"
             tick={{ fontSize: 12 }}
             axisLine={false}
             tickLine={false}
+            interval="preserveStartEnd"
           />
 
           <YAxis
@@ -48,7 +50,7 @@ const LineChart = ({ data = [] }) => {
           <Legend />
 
           <Area
-            type="monotone"
+            type="linear"
             dataKey="allowed"
             name="ALLOW"
             stroke="var(--allow)"
@@ -57,7 +59,7 @@ const LineChart = ({ data = [] }) => {
           />
 
           <Area
-            type="monotone"
+            type="linear"
             dataKey="review"
             name="REVIEW"
             stroke="var(--review)"
@@ -66,7 +68,7 @@ const LineChart = ({ data = [] }) => {
           />
 
           <Area
-            type="monotone"
+            type="linear"
             dataKey="blocked"
             name="BLOCK"
             stroke="var(--blocked)"

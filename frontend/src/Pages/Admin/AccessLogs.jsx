@@ -1,3 +1,4 @@
+
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useDispatch } from "react-redux";
 
@@ -32,6 +33,7 @@ const AccessLogs = () => {
           message:
             error.response?.data?.detail || "Failed to fetch access logs.",
           type: "error",
+          category: "system",
         }),
       );
     } finally {

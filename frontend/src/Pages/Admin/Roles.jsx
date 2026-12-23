@@ -1,3 +1,4 @@
+
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Plus, ShieldCheck } from "lucide-react";
 
@@ -18,6 +19,7 @@ import { roleService, applicationService } from "../../services";
 
 const Roles = () => {
   const dispatch = useDispatch();
+
   const [roles, setRoles] = useState([]);
   const [search, setSearch] = useState("");
 
@@ -32,7 +34,7 @@ const Roles = () => {
   const [isPermissionOpen, setIsPermissionOpen] = useState(false);
   const [applications, setApplications] = useState([]);
 
-  //   fetch applications
+  // Fetch applications
   const fetchApplications = useCallback(async () => {
     try {
       const response = await applicationService.getApplications();
@@ -43,10 +45,11 @@ const Roles = () => {
           message:
             error.response?.data?.detail || "Failed to fetch applications.",
           type: "error",
+          category: "system",
         }),
       );
     }
-  }, []);
+  }, [dispatch]);
 
   // Fetch roles
   const fetchRoles = useCallback(async () => {
@@ -61,12 +64,13 @@ const Roles = () => {
         showNotification({
           message: error.response?.data?.detail || "Failed to fetch roles.",
           type: "error",
+          category: "system",
         }),
       );
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [dispatch]);
 
   useEffect(() => {
     fetchRoles();
@@ -93,10 +97,8 @@ const Roles = () => {
 
       const { selectedApplications = [], ...roleDetails } = roleData;
 
-      // Create role
       await roleService.createRole(roleDetails);
 
-      // Assign application permissions
       const failedApplications = [];
 
       for (const appName of selectedApplications) {
@@ -118,6 +120,7 @@ const Roles = () => {
           showNotification({
             message: `Role created, but permission assignment failed for: ${failedApplications.join(", ")}.`,
             type: "error",
+            category: "system",
           }),
         );
       } else {
@@ -125,6 +128,7 @@ const Roles = () => {
           showNotification({
             message: "Role created successfully.",
             type: "success",
+            category: "system",
           }),
         );
       }
@@ -133,12 +137,14 @@ const Roles = () => {
         showNotification({
           message: error.response?.data?.detail || "Failed to create role.",
           type: "error",
+          category: "system",
         }),
       );
     } finally {
       setCreating(false);
     }
   };
+
   // View role permissions
   const handleViewPermissions = async (role) => {
     setSelectedRole(role);
@@ -156,6 +162,7 @@ const Roles = () => {
           message:
             error.response?.data?.detail || "Failed to fetch role permissions.",
           type: "error",
+          category: "system",
         }),
       );
 
@@ -168,7 +175,7 @@ const Roles = () => {
   return (
     <div className="space-y-6">
       {/* Page Header */}
-      <div className="flex  justify-end">
+      <div className="flex justify-end">
         <Button
           onClick={() => setIsCreateOpen(true)}
           display="flex justify-center items-center gap-1"

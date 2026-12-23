@@ -8,27 +8,29 @@ const login = async (credentials) => {
     throw new Error("Authentication token not received");
   }
 
-  const user = {
+  localStorage.setItem("access_token", data.access_token);
+
+  return {
     username: data.username,
     role: data.role,
   };
-
-  localStorage.setItem("access_token", data.access_token);
-  localStorage.setItem("auth_user", JSON.stringify(user));
-
-  return user;
 };
 
 const getCurrentUser = async () => {
-  const response = await api.get("/my-applications");
+  try {
+    const response = await api.get("/get-user");
 
-  const savedUser = JSON.parse(localStorage.getItem("auth_user"));
+    return {
+      username: response.data.username,
+      role: response.data.role,
+    };
+  } catch (error) {
+    if (error.response?.status === 401) {
+      logout();
+    }
 
-  if (!savedUser) {
-    throw new Error("User session not found");
+    throw error;
   }
-
-  return savedUser;
 };
 
 const getMyApplications = async () => {
@@ -38,7 +40,6 @@ const getMyApplications = async () => {
 
 const logout = () => {
   localStorage.removeItem("access_token");
-  localStorage.removeItem("auth_user");
 };
 
 const authService = {
@@ -47,4 +48,5 @@ const authService = {
   getMyApplications,
   logout,
 };
+
 export default authService;

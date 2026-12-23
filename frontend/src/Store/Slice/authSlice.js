@@ -34,6 +34,10 @@ const authSlice = createSlice({
       state.status = "failed";
     },
 
+    clearAuthError: (state) => {
+      state.error = null;
+    },
+
     logout: (state) => {
       state.user = null;
       state.permissions = [];
@@ -49,6 +53,7 @@ export const {
   setPermissions,
   setAuthStatus,
   setAuthError,
+  clearAuthError,
   logout,
 } = authSlice.actions;
 

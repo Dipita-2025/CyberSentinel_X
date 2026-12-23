@@ -1,3 +1,4 @@
+
 import { useCallback, useEffect, useMemo, useState } from "react";
 
 import { Modal, Button } from "../../components/ui";
@@ -18,6 +19,7 @@ import { showNotification } from "../../Store/Slice/notificationSlice";
 
 const Users = () => {
   const dispatch = useDispatch();
+
   const [updating, setUpdating] = useState(false);
   const [selectedUser, setSelectedUser] = useState(null);
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
@@ -26,6 +28,30 @@ const Users = () => {
   const [search, setSearch] = useState("");
   const [role, setRole] = useState("all");
   const [loading, setLoading] = useState(true);
+
+  const fetchUsers = useCallback(async () => {
+    try {
+      setLoading(true);
+
+      const response = await userService.getUsers();
+      setUsers(response.users || []);
+    } catch (error) {
+      dispatch(
+        showNotification({
+          message:
+            error.response?.data?.detail || "Failed to fetch users.",
+          type: "error",
+          category: "system",
+        }),
+      );
+    } finally {
+      setLoading(false);
+    }
+  }, [dispatch]);
+
+  useEffect(() => {
+    fetchUsers();
+  }, [fetchUsers]);
 
   const handleEditUser = (user) => {
     setSelectedUser(user);
@@ -50,6 +76,14 @@ const Users = () => {
 
       setSelectedUser(null);
       await fetchUsers();
+
+      dispatch(
+        showNotification({
+          message: "User updated successfully.",
+          type: "success",
+          category: "system",
+        }),
+      );
     } catch (error) {
       const detail = error.response?.data?.detail;
 
@@ -63,6 +97,7 @@ const Users = () => {
         showNotification({
           message: errorMessage,
           type: "error",
+          category: "system",
         }),
       );
     } finally {
@@ -83,6 +118,7 @@ const Users = () => {
         showNotification({
           message: "User created successfully.",
           type: "success",
+          category: "system",
         }),
       );
     } catch (error) {
@@ -90,35 +126,13 @@ const Users = () => {
         showNotification({
           message: error.response?.data?.detail || "Failed to create user.",
           type: "error",
+          category: "system",
         }),
       );
     } finally {
       setCreating(false);
     }
   };
-
-  const fetchUsers = useCallback(async () => {
-    try {
-      setLoading(true);
-
-      const response = await userService.getUsers();
-      dispatch(
-        showNotification({
-          message: "User updated successfully.",
-          type: "success",
-        }),
-      );
-      setUsers(response.users || []);
-    } catch (error) {
-      console.error(error.response?.data?.detail || "Failed to fetch users.");
-    } finally {
-      setLoading(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    fetchUsers();
-  }, [fetchUsers]);
 
   const filteredUsers = useMemo(
     () => filterUsers(users, search, role),
@@ -130,14 +144,12 @@ const Users = () => {
     setRole("all");
   };
 
-  // More logic will be added here.
-
   return (
     <div className="space-y-6">
-      {/* user summary */}
+      {/* User Summary */}
       <UserStats users={users} />
 
-      {/* create user */}
+      {/* Create User */}
       <div className="flex justify-end">
         <Button onClick={() => setIsCreateModalOpen(true)}>
           <Plus size={18} strokeWidth={3} />

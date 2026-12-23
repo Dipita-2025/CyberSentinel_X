@@ -1,8 +1,16 @@
+
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { useDispatch, useSelector } from "react-redux";
 import { clearNotification } from "../../Store/Slice/notificationSlice";
+import { getNotificationPreferences } from "../../services";
 import { CheckCircle, AlertCircle, X } from "lucide-react";
+
+const DEFAULT_PREFERENCES = {
+  securityAlerts: true,
+  accessRequestAlerts: true,
+  systemNotifications: true,
+};
 
 const NOTIFICATION_STYLES = {
   success: {
@@ -23,17 +31,95 @@ const NOTIFICATION_STYLES = {
 
 const Notification = () => {
   const dispatch = useDispatch();
-  const { message, type } = useSelector((state) => state.notification);
+
+  const { message, type, category } = useSelector(
+    (state) => state.notification,
+  );
+
+  const isAuthenticated = useSelector(
+    (state) => state.auth.isAuthenticated,
+  );
 
   const [visible, setVisible] = useState(false);
+  const [preferences, setPreferences] = useState(DEFAULT_PREFERENCES);
 
+  // Fetch preferences on authentication and whenever settings are updated.
   useEffect(() => {
-    if (!message) {
+    let active = true;
+
+    const fetchPreferences = async () => {
+      if (!isAuthenticated) {
+        setPreferences(DEFAULT_PREFERENCES);
+        return;
+      }
+
+      try {
+        const data = await getNotificationPreferences();
+
+        if (active) {
+          setPreferences({
+            securityAlerts: data.securityAlerts ?? true,
+            accessRequestAlerts: data.accessRequestAlerts ?? true,
+            systemNotifications: data.systemNotifications ?? true,
+          });
+        }
+      } catch (error) {
+        console.error("Failed to load notification preferences:", error);
+
+        if (active) {
+          setPreferences(DEFAULT_PREFERENCES);
+        }
+      }
+    };
+
+    fetchPreferences();
+
+    window.addEventListener(
+      "notification-preferences-updated",
+      fetchPreferences,
+    );
+
+    return () => {
+      active = false;
+      window.removeEventListener(
+        "notification-preferences-updated",
+        fetchPreferences,
+      );
+    };
+  }, [isAuthenticated]);
+
+  // Check whether the current notification is allowed.
+  const isNotificationAllowed = (() => {
+    switch (category) {
+      case "security":
+        return preferences.securityAlerts;
+
+      case "access":
+        return preferences.accessRequestAlerts;
+
+      case "system":
+        return preferences.systemNotifications;
+
+      case "essential":
+      default:
+        return true;
+    }
+  })();
+
+  // Clear notifications disabled by the user's preferences.
+  useEffect(() => {
+    if (message && !isNotificationAllowed) {
+      dispatch(clearNotification());
+    }
+  }, [message, isNotificationAllowed, dispatch]);
+
+  // Trigger notification animation and auto-dismiss.
+  useEffect(() => {
+    if (!message || !isNotificationAllowed) {
       setVisible(false);
       return;
     }
 
-    // Trigger slide-down animation
     const animationFrame = requestAnimationFrame(() => {
       setVisible(true);
     });
@@ -46,20 +132,19 @@ const Notification = () => {
       cancelAnimationFrame(animationFrame);
       clearTimeout(timer);
     };
-  }, [message]);
+  }, [message, isNotificationAllowed]);
 
-  // Clear Redux state after exit animation
   useEffect(() => {
-    if (!message || visible) return;
+    if (!message || visible || !isNotificationAllowed) return;
 
     const timer = setTimeout(() => {
       dispatch(clearNotification());
     }, 350);
 
     return () => clearTimeout(timer);
-  }, [visible, message, dispatch]);
+  }, [visible, message, isNotificationAllowed, dispatch]);
 
-  if (!message) return null;
+  if (!message || !isNotificationAllowed) return null;
 
   const config = NOTIFICATION_STYLES[type] || NOTIFICATION_STYLES.error;
   const Icon = config.icon;
