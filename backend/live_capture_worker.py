@@ -11,7 +11,7 @@ except ImportError:
 
 from cicflowmeter.sniffer import _start_periodic_gc
 
-NETWORK_INTERFACE = r"\Device\NPF_{8CCFB0EE-7170-4635-AB0E-798D9B5EAFC1}"
+NETWORK_INTERFACE = r"\Device\NPF_{11529C8A-D8D3-4B11-8A9C-EAC9D6D2DCDB}"
 
 OUTPUT_PATH = (
     Path(__file__).parent.parent
