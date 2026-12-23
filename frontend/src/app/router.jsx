@@ -20,6 +20,8 @@ import {
   Permissions,
   AccessLogs,
   SecurityAnalytics,
+  Approvals,
+  Settings
 } from "../pages/admin";
 import {
   AnalystOverview,
@@ -95,6 +97,14 @@ const router = createBrowserRouter([
                 path: "/admin/analytics",
                 element: <SecurityAnalytics />,
               },
+              {
+                path: "/admin/approvals",
+                element: <Approvals />,
+              },
+              {
+                path: "/admin/settings",
+                element: <Settings />
+              }
             ],
           },
           {

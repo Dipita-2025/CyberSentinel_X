@@ -1,3 +1,4 @@
+
 import { useCallback, useEffect, useMemo, useState } from "react";
 
 import { Modal, Button } from "../../components/ui";
@@ -16,6 +17,8 @@ import { applicationService } from "../../services";
 import { Plus } from "lucide-react";
 
 const Applications = () => {
+  const dispatch = useDispatch();
+
   const [applications, setApplications] = useState([]);
   const [search, setSearch] = useState("");
 
@@ -37,12 +40,13 @@ const Applications = () => {
           message:
             error.response?.data?.detail || "Failed to fetch applications.",
           type: "error",
+          category: "system",
         }),
       );
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [dispatch]);
 
   useEffect(() => {
     fetchApplications();
@@ -76,6 +80,7 @@ const Applications = () => {
         showNotification({
           message: "Application created successfully.",
           type: "success",
+          category: "system",
         }),
       );
     } catch (error) {
@@ -91,6 +96,7 @@ const Applications = () => {
         showNotification({
           message: errorMessage,
           type: "error",
+          category: "system",
         }),
       );
     } finally {
@@ -123,7 +129,10 @@ const Applications = () => {
       />
 
       {/* Application Table */}
-      <ApplicationTable applications={filteredApplications} loading={loading} />
+      <ApplicationTable
+        applications={filteredApplications}
+        loading={loading}
+      />
 
       {/* Create Application Modal */}
       <Modal

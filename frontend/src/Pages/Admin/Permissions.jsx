@@ -1,10 +1,11 @@
+
 import { useCallback, useEffect, useState } from "react";
-import { ShieldCheck, Shield, ShieldX } from "lucide-react";
+import { ShieldCheck, ShieldX } from "lucide-react";
 
 import { useDispatch } from "react-redux";
 import { showNotification } from "../../Store/Slice/notificationSlice";
 
-import { Button, Select, StatCard } from "../../components/ui";
+import { Select, StatCard } from "../../components/ui";
 
 import { PermissionManager } from "../../features/permissions/components";
 
@@ -12,6 +13,7 @@ import { roleService, applicationService } from "../../services";
 
 const Permissions = () => {
   const dispatch = useDispatch();
+
   const [roles, setRoles] = useState([]);
   const [applications, setApplications] = useState([]);
 
@@ -30,10 +32,11 @@ const Permissions = () => {
         showNotification({
           message: error.response?.data?.detail || "Failed to fetch roles.",
           type: "error",
+          category: "system",
         }),
       );
     }
-  }, []);
+  }, [dispatch]);
 
   const fetchApplications = useCallback(async () => {
     try {
@@ -45,10 +48,11 @@ const Permissions = () => {
           message:
             error.response?.data?.detail || "Failed to fetch applications.",
           type: "error",
+          category: "system",
         }),
       );
     }
-  }, []);
+  }, [dispatch]);
 
   const fetchRolePermissions = useCallback(
     async (role) => {
@@ -71,6 +75,7 @@ const Permissions = () => {
               error.response?.data?.detail ||
               "Failed to fetch role permissions.",
             type: "error",
+            category: "system",
           }),
         );
 
@@ -98,6 +103,7 @@ const Permissions = () => {
           showNotification({
             message: `Access granted to ${appName}.`,
             type: "success",
+            category: "system",
           }),
         );
       }
@@ -107,6 +113,7 @@ const Permissions = () => {
           message:
             error.response?.data?.detail || "Failed to grant permission.",
           type: "error",
+          category: "system",
         }),
       );
     } finally {
@@ -130,6 +137,7 @@ const Permissions = () => {
           showNotification({
             message: `Access revoked for ${appName}.`,
             type: "success",
+            category: "system",
           }),
         );
       }
@@ -139,12 +147,14 @@ const Permissions = () => {
           message:
             error.response?.data?.detail || "Failed to revoke permission.",
           type: "error",
+          category: "system",
         }),
       );
     } finally {
       setPermissionsLoading(false);
     }
   };
+
   const grantedCount = applications.filter((application) =>
     permissions.some(
       (permission) =>

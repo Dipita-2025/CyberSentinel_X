@@ -67,7 +67,7 @@ const RecentAccessActivity = ({ logs = [], loading = false }) => {
 
       <DataTable
         columns={columns}
-        data={logs.slice(0, 10)}
+        data={logs}
         loading={loading}
         emptyMessage="No access activity recorded yet."
         rowKey="id"

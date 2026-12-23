@@ -37,20 +37,61 @@ def verify_password(
     return pwd_context.verify(plain_password, hashed_password)
 
 
+import re
+
+
+def validate_password(password: str, min_length: int, require_strong: bool):
+    if len(password) < min_length:
+        return False, f"Password must contain at least {min_length} characters."
+
+    if require_strong:
+        requirements = [
+            (r"[a-z]", "a lowercase letter"),
+            (r"[A-Z]", "an uppercase letter"),
+            (r"\d", "a number"),
+            (r"[^A-Za-z0-9]", "a special character")
+        ]
+
+        missing = [
+            description
+            for pattern, description in requirements
+            if not re.search(pattern, password)
+        ]
+
+        if missing:
+            return False, (
+                "Password must contain at least "
+                + ", ".join(missing)
+                + "."
+            )
+
+    return True, "Password meets the security requirements."
+
 # Create JWT access token
-def create_access_token(username: str, role: str) -> str:
+def create_access_token(
+    username: str,
+    role: str,
+    expires_minutes: int | None = None
+) -> str:
+
+    expiration_minutes = (
+        expires_minutes
+        if expires_minutes is not None
+        else ACCESS_TOKEN_EXPIRE_MINUTES
+    )
+
     expire = datetime.now(timezone.utc) + timedelta(
-        minutes=ACCESS_TOKEN_EXPIRE_MINUTES
+        minutes=expiration_minutes
     )
 
     payload = {
         "sub": username,
         "role": role,
+        "iat": datetime.now(timezone.utc),
         "exp": expire
     }
 
     return jwt.encode(payload, SECRET_KEY, algorithm=ALGORITHM)
-
 
 # Decode and verify JWT access token
 def decode_access_token(token: str) -> dict | None:

@@ -1,6 +1,7 @@
 
 import sqlite3
 from pathlib import Path
+import json
 
 
 # Database location
@@ -68,6 +69,7 @@ def save_access_log(
             ml_risk,
             trust_score,
             decision
+
         )
         VALUES (?, ?, ?, ?, ?, ?, ?, ?)
     """, (
@@ -78,7 +80,9 @@ def save_access_log(
         ip_reputation,
         ml_risk,
         trust_score,
-        decision
+        decision,
+
+        
     ))
 
     connection.commit()
@@ -125,24 +129,158 @@ def get_access_logs():
 
     return [dict(log) for log in logs]
 
-def create_users_table():
 
+
+def delete_expired_access_logs(retention_days: int):
     connection = sqlite3.connect(DATABASE_PATH)
 
-    cursor = connection.cursor()
+    try:
+        cursor = connection.cursor()
 
-    cursor.execute("""
-        CREATE TABLE IF NOT EXISTS users (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            username TEXT UNIQUE NOT NULL,
-            password_hash TEXT NOT NULL,
-            role TEXT NOT NULL DEFAULT 'user',
-            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-        )
-    """)
+        cursor.execute("""
+            DELETE FROM access_logs
+            WHERE created_at < datetime('now', ?)
+        """, (f"-{retention_days} days",))
 
-    connection.commit()
-    connection.close()
+        deleted_count = cursor.rowcount
+
+        connection.commit()
+
+        return deleted_count
+
+    finally:
+        connection.close()
+
+def create_users_table():
+    connection = sqlite3.connect(DATABASE_PATH)
+
+    try:
+        cursor = connection.cursor()
+
+        # Create users table if it does not exist
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS users (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                username TEXT UNIQUE NOT NULL,
+                password_hash TEXT NOT NULL,
+                role TEXT DEFAULT 'user',
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                failed_attempts INTEGER DEFAULT 0,
+                locked_until TEXT,
+                last_failed_login TEXT
+            )
+        """)
+
+        # Add missing columns to existing users tables
+        cursor.execute("PRAGMA table_info(users)")
+        existing_columns = {
+            column[1] for column in cursor.fetchall()
+        }
+
+        if "failed_attempts" not in existing_columns:
+            cursor.execute("""
+                ALTER TABLE users
+                ADD COLUMN failed_attempts INTEGER DEFAULT 0
+            """)
+
+        if "locked_until" not in existing_columns:
+            cursor.execute("""
+                ALTER TABLE users
+                ADD COLUMN locked_until TEXT
+            """)
+
+        if "last_failed_login" not in existing_columns:
+            cursor.execute("""
+                ALTER TABLE users
+                ADD COLUMN last_failed_login TEXT
+            """)
+
+        connection.commit()
+
+    finally:
+        connection.close()
+        
+        
+from datetime import datetime, timedelta, timezone
+
+
+def get_login_status(username):
+    connection = sqlite3.connect(DATABASE_PATH)
+    connection.row_factory = sqlite3.Row
+
+    try:
+        cursor = connection.cursor()
+
+        cursor.execute("""
+            SELECT failed_attempts, locked_until
+            FROM users
+            WHERE username = ?
+        """, (username,))
+
+        user = cursor.fetchone()
+
+        return dict(user) if user else None
+
+    finally:
+        connection.close()
+
+
+def record_failed_login(username, max_attempts):
+    connection = sqlite3.connect(DATABASE_PATH)
+
+    try:
+        cursor = connection.cursor()
+
+        cursor.execute("""
+            UPDATE users
+            SET failed_attempts = failed_attempts + 1,
+                last_failed_login = ?
+            WHERE username = ?
+        """, (datetime.now(timezone.utc).isoformat(), username))
+
+        cursor.execute("""
+            SELECT failed_attempts
+            FROM users
+            WHERE username = ?
+        """, (username,))
+
+        result = cursor.fetchone()
+
+        if result and result[0] >= max_attempts:
+            locked_until = (
+                datetime.now(timezone.utc) + timedelta(minutes=15)
+            ).isoformat()
+
+            cursor.execute("""
+                UPDATE users
+                SET locked_until = ?
+                WHERE username = ?
+            """, (locked_until, username))
+
+        connection.commit()
+
+    finally:
+        connection.close()
+
+
+def reset_login_attempts(username):
+    connection = sqlite3.connect(DATABASE_PATH)
+
+    try:
+        cursor = connection.cursor()
+
+        cursor.execute("""
+            UPDATE users
+            SET failed_attempts = 0,
+                locked_until = NULL,
+                last_failed_login = NULL
+            WHERE username = ?
+        """, (username,))
+
+        connection.commit()
+
+    finally:
+        connection.close()
 
 # if __name__ == "__main__":
 #     create_database()
@@ -380,6 +518,27 @@ def check_application_permission(role_name, app_name):
         connection.close()
 
 
+# settings table
+def create_settings_table():
+    connection = sqlite3.connect(DATABASE_PATH)
+
+    try:
+        cursor = connection.cursor()
+
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS system_settings (
+                setting_key TEXT PRIMARY KEY,
+                setting_value TEXT NOT NULL,
+                updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            )
+        """)
+
+        connection.commit()
+
+    finally:
+        connection.close()
+
+
 
 
 if __name__ == "__main__":
@@ -389,6 +548,7 @@ if __name__ == "__main__":
     seed_initial_roles()
     seed_initial_applications()
     seed_initial_permissions()
+    create_settings_table()
 
     connection = sqlite3.connect(DATABASE_PATH)
     cursor = connection.cursor()
@@ -734,3 +894,60 @@ def rename_user(old_username, new_username):
 
     finally:
         connection.close()
+        
+        
+# settings function
+def get_system_settings():
+    connection = sqlite3.connect(DATABASE_PATH)
+    connection.row_factory = sqlite3.Row
+
+    try:
+        cursor = connection.cursor()
+
+        cursor.execute("""
+            SELECT setting_key, setting_value
+            FROM system_settings
+        """)
+
+        rows = cursor.fetchall()
+
+        return {
+            row["setting_key"]: json.loads(row["setting_value"])
+            for row in rows
+        }
+
+    finally:
+        connection.close()
+
+
+def update_system_settings(settings):
+    connection = sqlite3.connect(DATABASE_PATH)
+
+    try:
+        cursor = connection.cursor()
+
+        for key, value in settings.items():
+            cursor.execute("""
+                INSERT INTO system_settings (
+                    setting_key,
+                    setting_value,
+                    updated_at
+                )
+                VALUES (?, ?, CURRENT_TIMESTAMP)
+
+                ON CONFLICT(setting_key)
+                DO UPDATE SET
+                    setting_value = excluded.setting_value,
+                    updated_at = CURRENT_TIMESTAMP
+            """, (key, json.dumps(value)))
+
+        connection.commit()
+        return True
+
+    except Exception:
+        connection.rollback()
+        raise
+
+    finally:
+        connection.close()
+

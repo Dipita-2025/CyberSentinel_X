@@ -5,3 +5,5 @@ export { default as Roles } from "./Roles";
 export { default as Permissions } from "./Permissions";
 export { default as AccessLogs } from "./AccessLogs";
 export { default as SecurityAnalytics } from "./SecurityAnalytics";
+export { default as Approvals } from "./Approvals";
+export { default as Settings } from "./Settings";

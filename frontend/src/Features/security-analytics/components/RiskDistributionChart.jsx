@@ -14,6 +14,7 @@ const RiskDistributionChart = ({ data = [], loading = false }) => {
     color: RISK_COLORS[item.name] || "var(--text-muted)",
   }));
 
+
   const total = chartData.reduce(
     (sum, item) => sum + (Number(item.value) || 0),
     0,
@@ -42,7 +43,7 @@ const RiskDistributionChart = ({ data = [], loading = false }) => {
       ) : (
         <div className="flex flex-col items-center gap-2 sm:flex-row sm:gap-3">
           <div className="w-full min-w-0 sm:w-1/2">
-            <PieChart data={chartData} total={total} />
+            <PieChart data={chartData} total={data.filter((item) => item.name === "ATTACK")[0].value} totalLabel="Attacks" />
           </div>
 
           <div className="flex w-full flex-col gap-3 rounded-md border border-border bg-sidebar p-5 sm:w-1/2">

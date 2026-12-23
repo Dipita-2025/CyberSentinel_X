@@ -107,6 +107,9 @@ const PAGE_CONFIG = {
     subtitle: "Track your access requests and their decisions.",
     section: "Employee",
   },
+  "/profile": {
+    title: "Profile",
+  },
 };
 
 const PageHeader = () => {
@@ -126,8 +129,8 @@ const PageHeader = () => {
     <div className="mb-6 sm:mb-8">
       <div className="mb-2 flex items-center gap-2 text-caption text-muted">
         <span>CyberSentinel</span>
-        <span>/</span>
-        <span>{page.section}</span>
+        {page.section && <span>/</span>}
+        <span>{page?.section}</span>
       </div>
 
       <h1 className="text-head-page text-primary-text">{page.title}</h1>

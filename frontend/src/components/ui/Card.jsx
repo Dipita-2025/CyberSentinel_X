@@ -31,7 +31,7 @@ const Card = ({
             )}
 
             {description && (
-              <p className="mt-1 text-sm text-text-muted">{description}</p>
+              <p className="mt-1 text-sm text-muted">{description}</p>
             )}
           </div>
 

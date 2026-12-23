@@ -5,7 +5,7 @@ import {
   Cell,
 } from "recharts";
 
-const PieChart = ({ data = [], total = 0 }) => {
+const PieChart = ({ data = [], total = 0, totalLabel = "Total" }) => {
   const chartData = data.filter((item) => item.value > 0);
 
   return (
@@ -35,7 +35,7 @@ const PieChart = ({ data = [], total = 0 }) => {
           {total.toLocaleString()}
         </span>
 
-        <span className="text-caption text-muted">Total</span>
+        <span className="text-caption text-muted">{totalLabel}</span>
       </div>
     </div>
   );

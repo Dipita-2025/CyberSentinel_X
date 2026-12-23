@@ -1,8 +1,11 @@
 
+import datetime
+
 from fastapi import FastAPI, HTTPException, Depends
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from fastapi.middleware.cors import CORSMiddleware
 from auth.security import hash_password
+
 from schemas import (
     AccessRequest,
     LoginRequest,
@@ -10,8 +13,10 @@ from schemas import (
     PermissionRequest,
     ApplicationCreate,
     UserRoleUpdate,
-    UserCreate
+    UserCreate,
+    SystemSettings
 )
+
 
 from database import (
     create_database,
@@ -34,10 +39,24 @@ from database import (
     get_all_users,
     update_user_role,
     create_user,
-    rename_user
+    rename_user,
+    create_settings_table,
+    get_system_settings,
+    update_system_settings,
+    create_users_table,
+    get_login_status,
+    record_failed_login,
+    reset_login_attempts,
+    delete_expired_access_logs,
 )
 
-from auth.security import verify_password, create_access_token, decode_access_token
+from auth.security import (
+    hash_password,
+    verify_password,
+    create_access_token,
+    decode_access_token,
+    validate_password
+)
 
 from trust_engine import calculate_trust_score
 from decision_engine import make_decision
@@ -52,6 +71,21 @@ from ml_model import predict_risk, feature_columns
 #     / "X_test.csv"
 # )
 
+DEFAULT_SYSTEM_SETTINGS = {
+    "platformName": "CyberSentinel",
+    "organizationName": "CyberSentinel Organization",
+    "timezone": "Asia/Kolkata",
+    "sessionTimeout": 30,
+    "maxLoginAttempts": 5,
+    "passwordMinLength": 8,
+    "requireStrongPassword": True,
+    "enableTwoFactor": False,
+    "securityAlerts": True,
+    "accessRequestAlerts": True,
+    "systemNotifications": True,
+    "maintenanceMode": False,
+    "logRetention": 90
+}
 
 app = FastAPI()
 security = HTTPBearer(auto_error=False)
@@ -87,6 +121,17 @@ def get_current_user(
         raise HTTPException(
             status_code=401,
             detail="User not found"
+        )
+
+    # Load current system settings
+    saved_settings = get_system_settings()
+    settings = {**DEFAULT_SYSTEM_SETTINGS, **saved_settings}
+
+    # Restrict normal users during maintenance
+    if settings["maintenanceMode"] and user["role"] != "admin":
+        raise HTTPException(
+            status_code=503,
+            detail="CyberSentinel is temporarily under maintenance. Please try again later."
         )
 
     return {
@@ -135,44 +180,78 @@ app.add_middleware(
 )
 
 # Initialize database tables
+# Initialize database tables
 create_database()
+create_users_table()
 create_rbac_tables()
+create_settings_table()
+
+# Apply configured log retention
+saved_settings = get_system_settings()
+settings = {**DEFAULT_SYSTEM_SETTINGS, **saved_settings}
+
+delete_expired_access_logs(settings["logRetention"])
+
 seed_initial_roles()
 seed_initial_applications()
 seed_initial_permissions()
 
 @app.post("/login")
 def login(request: LoginRequest):
-
-    # Step 1: Find the user in the database
     user = get_user_by_username(request.username)
 
-    # Step 2: Check whether the user exists
     if user is None:
         raise HTTPException(
             status_code=401,
             detail="Invalid username or password"
         )
 
-    # Step 3: Verify the entered password
+    # Load configured system settings
+    saved_settings = get_system_settings()
+    settings = {**DEFAULT_SYSTEM_SETTINGS, **saved_settings}
+
+    max_attempts = settings["maxLoginAttempts"]
+
+    # Check account lockout status
+    login_status = get_login_status(request.username)
+
+    if login_status and login_status["locked_until"]:
+        locked_until = datetime.fromisoformat(
+            login_status["locked_until"]
+        )
+
+        if locked_until > datetime.now(datetime.timezone.utc):
+            raise HTTPException(
+                status_code=423,
+                detail="Account temporarily locked. Please try again later."
+            )
+
+        # Lockout expired: reset previous failed attempts
+        reset_login_attempts(request.username)
+
+    # Verify password
     password_valid = verify_password(
         request.password,
         user["password_hash"]
     )
 
     if not password_valid:
+        record_failed_login(request.username, max_attempts)
+
         raise HTTPException(
             status_code=401,
             detail="Invalid username or password"
         )
 
-    # Step 4: Generate JWT token
+    # Successful login: clear failed attempts
+    reset_login_attempts(request.username)
+
     access_token = create_access_token(
         username=user["username"],
-        role=user["role"]
+        role=user["role"],
+        expires_minutes=settings["sessionTimeout"]
     )
 
-    # Step 5: Return token to the user
     return {
         "message": "Login successful",
         "access_token": access_token,
@@ -200,16 +279,32 @@ def get_users(current_user: dict = Depends(require_admin)):
         "users": users
     }
 
-
 @app.post("/users")
 def admin_create_user(
     user: UserCreate,
     current_user: dict = Depends(require_admin)
 ):
-    # Hash the initial password
+    # Load password policy settings
+    saved_settings = get_system_settings()
+    settings = {**DEFAULT_SYSTEM_SETTINGS, **saved_settings}
+
+    # Validate password
+    is_valid, message = validate_password(
+        password=user.password,
+        min_length=settings["passwordMinLength"],
+        require_strong=settings["requireStrongPassword"]
+    )
+
+    if not is_valid:
+        raise HTTPException(
+            status_code=400,
+            detail=message
+        )
+
+    # Hash password
     hashed_password = hash_password(user.password)
 
-    # Save the new user in the database
+    # Create user
     success = create_user(
         user.username,
         hashed_password,
@@ -227,7 +322,6 @@ def admin_create_user(
         "username": user.username,
         "role": user.role
     }
-
 
 @app.get("/applications")
 def get_applications(current_user: dict = Depends(require_admin)):
@@ -302,6 +396,10 @@ def test():
 def logs(
     current_user: dict = Depends(require_admin_or_analyst)
 ):
+    saved_settings = get_system_settings()
+    settings = {**DEFAULT_SYSTEM_SETTINGS, **saved_settings}
+
+    delete_expired_access_logs(settings["logRetention"])
     access_logs = get_access_logs()
 
     return {
@@ -314,6 +412,10 @@ def logs(
 def my_access_history(
     current_user: dict = Depends(get_current_user)
 ):
+    saved_settings = get_system_settings()
+    settings = {**DEFAULT_SYSTEM_SETTINGS, **saved_settings}
+
+    delete_expired_access_logs(settings["logRetention"])
     username = current_user["sub"]
 
     access_logs = get_user_access_logs(username)
@@ -553,6 +655,45 @@ def admin_rename_user(
     }
 
 
+@app.get("/settings")
+def read_settings(current_user: dict = Depends(require_admin)):
+    saved_settings = get_system_settings()
+
+    settings = {
+        **DEFAULT_SYSTEM_SETTINGS,
+        **saved_settings
+    }
+
+    return {
+        "message": "Settings retrieved successfully",
+        "settings": settings
+    }
+    
+
+@app.put("/settings")
+def save_settings(
+    request: SystemSettings,
+    current_user: dict = Depends(require_admin)
+):
+    settings = request.dict()
+
+    update_system_settings(settings)
+
+    return {
+        "message": "Settings updated successfully",
+        "settings": settings
+    }
 
 
+@app.get("/notification-preferences")
+def read_notification_preferences(
+    current_user: dict = Depends(get_current_user)
+):
+    saved_settings = get_system_settings()
+    settings = {**DEFAULT_SYSTEM_SETTINGS, **saved_settings}
 
+    return {
+        "securityAlerts": settings["securityAlerts"],
+        "accessRequestAlerts": settings["accessRequestAlerts"],
+        "systemNotifications": settings["systemNotifications"]
+    }
