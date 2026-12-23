@@ -2,7 +2,7 @@
 import time
 from pathlib import Path
 
-from scapy.all import AsyncSniffer
+from scapy.all import AsyncSniffer, conf
 
 try:
     from .custom_flow_session import CustomFlowSession
@@ -11,7 +11,58 @@ except ImportError:
 
 from cicflowmeter.sniffer import _start_periodic_gc
 
-NETWORK_INTERFACE = r"\Device\NPF_{11529C8A-D8D3-4B11-8A9C-EAC9D6D2DCDB}"
+def get_network_interface():
+
+    interfaces = []
+
+    for interface in conf.ifaces.values():
+
+        name = interface.name
+        ip_address = interface.ip
+        network_name = interface.network_name
+
+        if not ip_address:
+            continue
+
+        if ip_address.startswith("127.") or ip_address.startswith("169.254."):
+            continue
+
+        if not network_name:
+            continue
+
+        name_lower = name.lower()
+
+        if any(word in name_lower for word in [
+            "vmware",
+            "virtual",
+            "bluetooth",
+            "loopback",
+            "wan miniport"
+        ]):
+            continue
+
+        interfaces.append({
+            "name": name,
+            "ip": ip_address,
+            "network_name": network_name
+        })
+
+    if not interfaces:
+        raise RuntimeError("No suitable active network interface found.")
+
+    if len(interfaces) > 1:
+        raise RuntimeError(
+            "Multiple suitable network interfaces found. "
+            "Automatic selection is ambiguous: "
+            + str(interfaces)
+        )
+
+    selected = interfaces[0]
+
+    print("Selected network interface:", selected["name"])
+    print("Interface IP:", selected["ip"])
+
+    return selected["network_name"]
 
 OUTPUT_PATH = (
     Path(__file__).parent.parent
@@ -41,7 +92,7 @@ def start_live_capture():
     _start_periodic_gc(session, interval=1.0)
 
     sniffer = AsyncSniffer(
-        iface=NETWORK_INTERFACE,
+        iface=get_network_interface(),
         filter="ip and (tcp or udp)",
         prn=session.process,
         store=False
