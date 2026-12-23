@@ -12,7 +12,6 @@ DATABASE_PATH = (
 )
 
 
-
 def create_database():
 
     DATABASE_PATH.parent.mkdir(parents=True, exist_ok=True)
@@ -38,7 +37,24 @@ def create_database():
         )
     """)
 
-    # Check existing columns
+    # Create network_flow_logs table
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS network_flow_logs (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            src_ip TEXT,
+            dst_ip TEXT,
+            src_port INTEGER,
+            dst_port INTEGER,
+            protocol TEXT,
+            flow_duration REAL,
+            prediction TEXT,
+            attack_probability REAL,
+            ml_risk REAL,
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+        )
+    """)
+
+    # Check existing access_logs columns
     cursor.execute("PRAGMA table_info(access_logs)")
     existing_columns = [
         column[1] for column in cursor.fetchall()
@@ -59,9 +75,6 @@ def create_database():
 
     connection.commit()
     connection.close()
-
-
-
 
 
 def save_access_log(
@@ -111,7 +124,8 @@ def save_access_log(
 
     connection.commit()
     connection.close()
-    
+
+
 def get_user_access_logs(username):
 
     connection = sqlite3.connect(DATABASE_PATH)
@@ -130,13 +144,12 @@ def get_user_access_logs(username):
 
     connection.close()
 
-    return [dict(log) for log in logs]    
+    return [dict(log) for log in logs]
 
 
 def get_access_logs():
 
     connection = sqlite3.connect(DATABASE_PATH)
-
     connection.row_factory = sqlite3.Row
 
     cursor = connection.cursor()
@@ -174,7 +187,7 @@ def delete_expired_access_logs(retention_days: int):
 
     finally:
         connection.close()
-
+        
 def create_users_table():
     connection = sqlite3.connect(DATABASE_PATH)
 
@@ -306,12 +319,6 @@ def reset_login_attempts(username):
     finally:
         connection.close()
 
-# if __name__ == "__main__":
-#     create_database()
-#     create_users_table()
-#     print("Database and users table created successfully.")
-
-
 
 def create_user(username, password_hash, role="user"):
 
@@ -341,20 +348,20 @@ def create_user(username, password_hash, role="user"):
         return True
 
     except sqlite3.IntegrityError:
-        # Username already exists
         return False
 
     finally:
         connection.close()
 
 
-
 def get_user_by_username(username):
+
     connection = sqlite3.connect(DATABASE_PATH)
     connection.row_factory = sqlite3.Row
 
     try:
         cursor = connection.cursor()
+
         cursor.execute(
             "SELECT * FROM users WHERE username = ?",
             (username,)
@@ -368,6 +375,7 @@ def get_user_by_username(username):
 
 
 def create_rbac_tables():
+
     connection = sqlite3.connect(DATABASE_PATH)
 
     try:
@@ -416,6 +424,7 @@ def create_rbac_tables():
 
 
 def seed_initial_roles():
+
     connection = sqlite3.connect(DATABASE_PATH)
 
     try:
@@ -441,8 +450,8 @@ def seed_initial_roles():
         connection.close()
 
 
-
 def seed_initial_applications():
+
     connection = sqlite3.connect(DATABASE_PATH)
 
     try:
@@ -468,6 +477,7 @@ def seed_initial_applications():
 
 
 def seed_initial_permissions():
+
     connection = sqlite3.connect(DATABASE_PATH)
 
     try:
@@ -515,6 +525,7 @@ def seed_initial_permissions():
 
 
 def check_application_permission(role_name, app_name):
+
     connection = sqlite3.connect(DATABASE_PATH)
 
     try:
@@ -572,7 +583,6 @@ if __name__ == "__main__":
     seed_initial_roles()
     seed_initial_applications()
     seed_initial_permissions()
-    create_settings_table()
 
     connection = sqlite3.connect(DATABASE_PATH)
     cursor = connection.cursor()
@@ -626,6 +636,7 @@ if __name__ == "__main__":
     )
 
 def get_all_roles():
+
     connection = sqlite3.connect(DATABASE_PATH)
     connection.row_factory = sqlite3.Row
 
@@ -647,6 +658,7 @@ def get_all_roles():
 
 
 def get_all_users():
+
     connection = sqlite3.connect(DATABASE_PATH)
     connection.row_factory = sqlite3.Row
 
@@ -667,9 +679,8 @@ def get_all_users():
         connection.close()
 
 
-
-
 def update_user_role(username, role_name):
+
     connection = sqlite3.connect(DATABASE_PATH)
 
     try:
@@ -699,6 +710,7 @@ def update_user_role(username, role_name):
 
         # Prevent demoting the last admin
         if current_role == "admin" and role_name != "admin":
+
             cursor.execute("""
                 SELECT COUNT(*) FROM users
                 WHERE role = 'admin'
@@ -723,8 +735,8 @@ def update_user_role(username, role_name):
         connection.close()
 
 
-
 def create_role(role_name, description):
+
     connection = sqlite3.connect(DATABASE_PATH)
 
     try:
@@ -742,11 +754,11 @@ def create_role(role_name, description):
         return False
 
     finally:
-        connection.close()    
-
+        connection.close()
 
 
 def grant_permission(role_name, app_name):
+
     connection = sqlite3.connect(DATABASE_PATH)
 
     try:
@@ -781,10 +793,11 @@ def grant_permission(role_name, app_name):
         return True
 
     finally:
-        connection.close()    
+        connection.close()
 
 
 def revoke_permission(role_name, app_name):
+
     connection = sqlite3.connect(DATABASE_PATH)
 
     try:
@@ -822,6 +835,7 @@ def revoke_permission(role_name, app_name):
 
 
 def get_all_applications():
+
     connection = sqlite3.connect(DATABASE_PATH)
     connection.row_factory = sqlite3.Row
 
@@ -843,6 +857,7 @@ def get_all_applications():
 
 
 def create_application(app_name, description):
+
     connection = sqlite3.connect(DATABASE_PATH)
 
     try:
@@ -867,6 +882,7 @@ def create_application(app_name, description):
 
 
 def get_role_permissions(role_name):
+
     connection = sqlite3.connect(DATABASE_PATH)
     connection.row_factory = sqlite3.Row
 
@@ -895,6 +911,7 @@ def get_role_permissions(role_name):
 
     finally:
         connection.close()
+
 
 def rename_user(old_username, new_username):
 
@@ -975,3 +992,74 @@ def update_system_settings(settings):
     finally:
         connection.close()
 
+
+
+
+
+def save_network_flow_log(
+    src_ip,
+    dst_ip,
+    src_port,
+    dst_port,
+    protocol,
+    flow_duration,
+    prediction,
+    attack_probability,
+    ml_risk
+):
+    connection = sqlite3.connect(DATABASE_PATH)
+
+    try:
+        cursor = connection.cursor()
+
+        cursor.execute("""
+            INSERT INTO network_flow_logs (
+                src_ip,
+                dst_ip,
+                src_port,
+                dst_port,
+                protocol,
+                flow_duration,
+                prediction,
+                attack_probability,
+                ml_risk
+            )
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+        """, (
+            src_ip,
+            dst_ip,
+            src_port,
+            dst_port,
+            protocol,
+            flow_duration,
+            prediction,
+            attack_probability,
+            ml_risk
+        ))
+
+        connection.commit()
+
+    finally:
+        connection.close()
+
+
+def get_network_flow_logs():
+
+    connection = sqlite3.connect(DATABASE_PATH)
+    connection.row_factory = sqlite3.Row
+
+    try:
+        cursor = connection.cursor()
+
+        cursor.execute("""
+            SELECT *
+            FROM network_flow_logs
+            ORDER BY id DESC
+        """)
+
+        logs = cursor.fetchall()
+
+        return [dict(log) for log in logs]
+
+    finally:
+        connection.close()
