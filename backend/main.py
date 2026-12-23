@@ -485,15 +485,17 @@ def access(
 
     # Save access request using authenticated username
     save_access_log(
-        username=current_user["sub"],
-        device=request.device,
-        user_trust=request.user_trust,
-        device_trust=request.device_trust,
-        ip_reputation=request.ip_reputation,
-        ml_risk=ml_risk,
-        trust_score=trust_score,
-        decision=decision
-    )
+    username=current_user["sub"],
+    device=request.device,
+    user_trust=request.user_trust,
+    device_trust=request.device_trust,
+    ip_reputation=request.ip_reputation,
+    ml_risk=ml_risk,
+    attack_probability=ml_result["attack_probability"],
+    prediction=ml_result["prediction"],
+    trust_score=trust_score,
+    decision=decision
+)
 
     # Return complete result
     return {

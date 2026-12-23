@@ -12,14 +12,12 @@ DATABASE_PATH = (
 )
 
 
+
 def create_database():
 
-    # Create logs folder if it doesn't exist
     DATABASE_PATH.parent.mkdir(parents=True, exist_ok=True)
 
-    # Connect to SQLite database
     connection = sqlite3.connect(DATABASE_PATH)
-
     cursor = connection.cursor()
 
     # Create access_logs table
@@ -32,14 +30,36 @@ def create_database():
             device_trust REAL,
             ip_reputation REAL,
             ml_risk REAL,
+            attack_probability REAL,
+            prediction TEXT,
             trust_score REAL,
             decision TEXT,
             created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
         )
     """)
 
+    # Check existing columns
+    cursor.execute("PRAGMA table_info(access_logs)")
+    existing_columns = [
+        column[1] for column in cursor.fetchall()
+    ]
+
+    # Add new columns to an existing database
+    if "attack_probability" not in existing_columns:
+        cursor.execute("""
+            ALTER TABLE access_logs
+            ADD COLUMN attack_probability REAL
+        """)
+
+    if "prediction" not in existing_columns:
+        cursor.execute("""
+            ALTER TABLE access_logs
+            ADD COLUMN prediction TEXT
+        """)
+
     connection.commit()
     connection.close()
+
 
 
 
@@ -51,12 +71,12 @@ def save_access_log(
     device_trust,
     ip_reputation,
     ml_risk,
+    attack_probability,
+    prediction,
     trust_score,
     decision
 ):
-
     connection = sqlite3.connect(DATABASE_PATH)
-
     cursor = connection.cursor()
 
     cursor.execute("""
@@ -67,11 +87,13 @@ def save_access_log(
             device_trust,
             ip_reputation,
             ml_risk,
+            attack_probability,
+            prediction,
             trust_score,
             decision
 
         )
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     """, (
         username,
         device,
@@ -79,6 +101,8 @@ def save_access_log(
         device_trust,
         ip_reputation,
         ml_risk,
+        attack_probability,
+        prediction,
         trust_score,
         decision,
 
