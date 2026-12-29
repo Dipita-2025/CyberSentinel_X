@@ -1,3 +1,4 @@
+
 import { createBrowserRouter } from "react-router-dom";
 
 import { Landing, Profile } from "../pages/common";
@@ -42,20 +43,37 @@ import {
   MyAccessHistory,
 } from "../pages/employee";
 
+import ActivateAccount from "../Pages/auth/ActivateAccount";
+import ResetPassword from "../Pages/auth/ResetPassword";
+import ForgotPassword from "../Pages/auth/ForgotPassword";
+
 const router = createBrowserRouter([
   {
     path: "/",
     element: <Landing />,
   },
-  {
-    element: <PublicRoute />,
-    children: [
-      {
-        path: "/login",
-        element: <Login />,
-      },
-    ],
-  },
+ {
+  element: <PublicRoute />,
+  children: [
+    {
+      path: "/login",
+      element: <Login />,
+    },
+    {
+      path: "/activate-account",
+      element: <ActivateAccount />,
+    },
+    {
+      path: "/forgot-password",
+      element: <ForgotPassword />,
+    },
+    {
+      path: "/reset-password",
+      element: <ResetPassword />,
+    },
+    
+  ],
+},
   {
     element: <ProtectedRoute />,
     children: [

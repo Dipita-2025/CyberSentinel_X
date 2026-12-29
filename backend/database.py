@@ -1,3 +1,6 @@
+import secrets
+import hashlib
+from datetime import datetime, timedelta, timezone
 
 import sqlite3
 from pathlib import Path
@@ -188,57 +191,308 @@ def delete_expired_access_logs(retention_days: int):
     finally:
         connection.close()
         
+
 def create_users_table():
     connection = sqlite3.connect(DATABASE_PATH)
 
     try:
         cursor = connection.cursor()
 
-        # Create users table if it does not exist
         cursor.execute("""
             CREATE TABLE IF NOT EXISTS users (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 username TEXT UNIQUE NOT NULL,
-                password_hash TEXT NOT NULL,
+                password_hash TEXT,
                 role TEXT DEFAULT 'user',
                 created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
                 failed_attempts INTEGER DEFAULT 0,
                 locked_until TEXT,
-                last_failed_login TEXT
+                last_failed_login TEXT,
+                full_name TEXT,
+                email TEXT,
+                phone TEXT,
+                department TEXT,
+                account_status TEXT DEFAULT 'ACTIVE',
+                email_verified INTEGER DEFAULT 0,
+                activated_at TEXT,
+                updated_at TEXT
             )
         """)
 
-        # Add missing columns to existing users tables
         cursor.execute("PRAGMA table_info(users)")
+
         existing_columns = {
             column[1] for column in cursor.fetchall()
         }
 
-        if "failed_attempts" not in existing_columns:
-            cursor.execute("""
-                ALTER TABLE users
-                ADD COLUMN failed_attempts INTEGER DEFAULT 0
-            """)
+        new_columns = {
+            "failed_attempts": "INTEGER DEFAULT 0",
+            "locked_until": "TEXT",
+            "last_failed_login": "TEXT",
+            "full_name": "TEXT",
+            "email": "TEXT",
+            "phone": "TEXT",
+            "department": "TEXT",
+            "account_status": "TEXT DEFAULT 'ACTIVE'",
+            "email_verified": "INTEGER DEFAULT 0",
+            "activated_at": "TEXT",
+            "updated_at": "TEXT"
+        }
 
-        if "locked_until" not in existing_columns:
-            cursor.execute("""
-                ALTER TABLE users
-                ADD COLUMN locked_until TEXT
-            """)
+        for column_name, column_type in new_columns.items():
+            if column_name not in existing_columns:
+                cursor.execute(
+                    f"ALTER TABLE users ADD COLUMN {column_name} {column_type}"
+                )
 
-        if "last_failed_login" not in existing_columns:
-            cursor.execute("""
-                ALTER TABLE users
-                ADD COLUMN last_failed_login TEXT
-            """)
+        # Preserve existing accounts as active.
+        cursor.execute("""
+            UPDATE users
+            SET account_status = 'ACTIVE'
+            WHERE account_status IS NULL
+        """)
 
         connection.commit()
 
     finally:
         connection.close()
-        
-        
-from datetime import datetime, timedelta, timezone
+
+
+def create_activation_tokens_table():
+    connection = sqlite3.connect(DATABASE_PATH)
+
+    try:
+        cursor = connection.cursor()
+
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS account_activation_tokens (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                user_id INTEGER NOT NULL,
+                token_hash TEXT NOT NULL UNIQUE,
+                expires_at TEXT NOT NULL,
+                used_at TEXT,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+
+                FOREIGN KEY (user_id)
+                REFERENCES users(id)
+                ON DELETE CASCADE
+            )
+        """)
+
+        connection.commit()
+
+    finally:
+        connection.close()
+
+
+
+def generate_activation_token(user_id):
+    # Generate a secure random token
+    token = secrets.token_urlsafe(32)
+
+    # Store only the SHA-256 hash
+    token_hash = hashlib.sha256(
+        token.encode()
+    ).hexdigest()
+
+    # Set expiry to 24 hours
+    expires_at = (
+        datetime.now(timezone.utc) + timedelta(hours=24)
+    ).isoformat()
+
+    connection = sqlite3.connect(DATABASE_PATH)
+
+    try:
+        cursor = connection.cursor()
+
+        # Invalidate previous unused activation tokens
+        cursor.execute("""
+            UPDATE account_activation_tokens
+            SET used_at = ?
+            WHERE user_id = ? AND used_at IS NULL
+        """, (datetime.now(timezone.utc).isoformat(), user_id))
+
+        # Save the new token hash
+        cursor.execute("""
+            INSERT INTO account_activation_tokens (
+                user_id,
+                token_hash,
+                expires_at
+            )
+            VALUES (?, ?, ?)
+        """, (user_id, token_hash, expires_at))
+
+        connection.commit()
+
+    finally:
+        connection.close()
+
+    # Return raw token only to the caller for email delivery
+    return token
+
+
+def create_password_reset_requests_table():
+    connection = sqlite3.connect(DATABASE_PATH)
+
+    try:
+        cursor = connection.cursor()
+
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS password_reset_requests (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                user_id INTEGER NOT NULL,
+                submitted_email TEXT NOT NULL,
+                reason TEXT NOT NULL,
+                status TEXT DEFAULT 'PENDING',
+                requested_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                reviewed_by INTEGER,
+                reviewed_at TEXT,
+                admin_note TEXT,
+                completed_at TEXT,
+
+                FOREIGN KEY (user_id)
+                REFERENCES users(id),
+
+                FOREIGN KEY (reviewed_by)
+                REFERENCES users(id)
+            )
+        """)
+
+        connection.commit()
+
+    finally:
+        connection.close()
+
+
+
+def validate_activation_token(token):
+    token_hash = hashlib.sha256(
+        token.encode()
+    ).hexdigest()
+
+    connection = sqlite3.connect(DATABASE_PATH)
+    connection.row_factory = sqlite3.Row
+
+    try:
+        cursor = connection.cursor()
+
+        cursor.execute("""
+            SELECT id, user_id, expires_at
+            FROM account_activation_tokens
+            WHERE token_hash = ?
+            AND used_at IS NULL
+        """, (token_hash,))
+
+        record = cursor.fetchone()
+
+        if record is None:
+            return None
+
+        expiry = datetime.fromisoformat(record["expires_at"])
+
+        if expiry <= datetime.now(timezone.utc):
+            return None
+
+        return {
+            "token_id": record["id"],
+            "user_id": record["user_id"]
+        }
+
+    finally:
+        connection.close()
+
+def activate_user_with_token(token, new_password_hash):
+
+    token_hash = hashlib.sha256(
+        token.encode()
+    ).hexdigest()
+
+    connection = sqlite3.connect(DATABASE_PATH)
+
+    try:
+        cursor = connection.cursor()
+
+        # Start an exclusive write transaction
+        cursor.execute("BEGIN IMMEDIATE")
+
+        # Find an unused activation token
+        cursor.execute("""
+            SELECT id, user_id, expires_at
+            FROM account_activation_tokens
+            WHERE token_hash = ?
+            AND used_at IS NULL
+        """, (token_hash,))
+
+        record = cursor.fetchone()
+
+        if record is None:
+            return "invalid_token"
+
+        token_id, user_id, expires_at = record
+
+        # Check token expiry
+        expiry = datetime.fromisoformat(expires_at)
+
+        if expiry <= datetime.now(timezone.utc):
+            return "expired_token"
+
+        # Check account status
+        cursor.execute("""
+            SELECT account_status
+            FROM users
+            WHERE id = ?
+        """, (user_id,))
+
+        user = cursor.fetchone()
+
+        if user is None or user[0] != "PENDING_ACTIVATION":
+            return "account_not_pending"
+
+        current_time = datetime.now(timezone.utc).isoformat()
+
+        # Activate the account and save the new password
+        cursor.execute("""
+            UPDATE users
+            SET password_hash = ?,
+                account_status = 'ACTIVE',
+                email_verified = 1,
+                activated_at = ?,
+                updated_at = ?
+            WHERE id = ?
+            AND account_status = 'PENDING_ACTIVATION'
+        """, (
+            new_password_hash,
+            current_time,
+            current_time,
+            user_id
+        ))
+
+        if cursor.rowcount != 1:
+            connection.rollback()
+            return "activation_failed"
+
+        # Consume the activation token
+        cursor.execute("""
+            UPDATE account_activation_tokens
+            SET used_at = ?
+            WHERE id = ?
+            AND used_at IS NULL
+        """, (current_time, token_id))
+
+        if cursor.rowcount != 1:
+            connection.rollback()
+            return "activation_failed"
+
+        connection.commit()
+
+        return "success"
+
+    except Exception:
+        connection.rollback()
+        raise
+
+    finally:
+        connection.close()
 
 
 def get_login_status(username):
@@ -349,6 +603,75 @@ def create_user(username, password_hash, role="user"):
 
     except sqlite3.IntegrityError:
         return False
+
+    finally:
+        connection.close()
+
+
+
+def create_pending_user(
+    username,
+    full_name,
+    email,
+    password_hash,
+    role="user",
+    phone=None,
+    department=None
+):
+    connection = sqlite3.connect(DATABASE_PATH)
+
+    try:
+        cursor = connection.cursor()
+
+        # Check whether the role exists
+        cursor.execute("""
+            SELECT role_id FROM roles
+            WHERE role_name = ?
+        """, (role,))
+
+        if cursor.fetchone() is None:
+            return None
+
+        # Check duplicate username or email
+        cursor.execute("""
+            SELECT id FROM users
+            WHERE username = ? OR email = ?
+        """, (username, email))
+
+        if cursor.fetchone() is not None:
+            return None
+
+        # Create pending account with a valid password hash
+        cursor.execute("""
+            INSERT INTO users (
+                username,
+                password_hash,
+                role,
+                full_name,
+                email,
+                phone,
+                department,
+                account_status,
+                email_verified
+            )
+            VALUES (?, ?, ?, ?, ?, ?, ?, 'PENDING_ACTIVATION', 0)
+        """, (
+            username,
+            password_hash,
+            role,
+            full_name,
+            email,
+            phone,
+            department
+        ))
+
+        user_id = cursor.lastrowid
+        connection.commit()
+
+        return user_id
+
+    except sqlite3.IntegrityError:
+        return None
 
     finally:
         connection.close()
@@ -1060,6 +1383,493 @@ def get_network_flow_logs():
         logs = cursor.fetchall()
 
         return [dict(log) for log in logs]
+
+    finally:
+        connection.close()
+
+
+def create_password_reset_request(username, email, reason):
+
+    connection = sqlite3.connect(DATABASE_PATH)
+    connection.row_factory = sqlite3.Row
+
+    try:
+        cursor = connection.cursor()
+
+        cursor.execute("""
+            SELECT id, email, account_status, email_verified
+            FROM users
+            WHERE username = ?
+        """, (username,))
+
+        user = cursor.fetchone()
+
+        if (
+            not user
+            or not user["email"]
+            or user["email"].strip().lower() != email.strip().lower()
+            or user["account_status"] != "ACTIVE"
+            or user["email_verified"] != 1
+        ):
+            return {"success": False, "message": "Unable to submit request."}
+
+        cursor.execute("""
+            SELECT id
+            FROM password_reset_requests
+            WHERE user_id = ? AND status = 'PENDING'
+        """, (user["id"],))
+
+        if cursor.fetchone():
+            return {
+                "success": True,
+                "message": "A password reset request is already pending."
+            }
+
+        cursor.execute("""
+            INSERT INTO password_reset_requests (
+                user_id, submitted_email, reason, status
+            )
+            VALUES (?, ?, ?, 'PENDING')
+        """, (user["id"], user["email"], reason.strip()))
+
+        connection.commit()
+
+        return {
+            "success": True,
+            "message": "Password reset request submitted successfully."
+        }
+
+    except Exception:
+        connection.rollback()
+        raise
+
+    finally:
+        connection.close()
+
+def get_pending_password_reset_requests():
+
+    connection = sqlite3.connect(DATABASE_PATH)
+    connection.row_factory = sqlite3.Row
+
+    try:
+        cursor = connection.cursor()
+
+        cursor.execute("""
+            SELECT
+                pr.id,
+                u.username,
+                pr.submitted_email,
+                pr.reason,
+                pr.status,
+                pr.requested_at
+            FROM password_reset_requests pr
+            JOIN users u ON pr.user_id = u.id
+            WHERE pr.status = 'PENDING'
+            ORDER BY pr.requested_at ASC
+        """)
+
+        requests = cursor.fetchall()
+
+        return [dict(request) for request in requests]
+
+    finally:
+        connection.close()
+
+def get_approved_password_reset_requests():
+
+    connection = sqlite3.connect(DATABASE_PATH)
+    connection.row_factory = sqlite3.Row
+
+    try:
+        cursor = connection.cursor()
+
+        cursor.execute("""
+            SELECT
+                pr.id,
+                u.username,
+                pr.submitted_email,
+                pr.reason,
+                pr.status,
+                pr.requested_at,
+                pr.reviewed_at
+            FROM password_reset_requests pr
+            JOIN users u ON pr.user_id = u.id
+            WHERE pr.status = 'APPROVED'
+              AND pr.completed_at IS NULL
+            ORDER BY pr.reviewed_at DESC
+        """)
+
+        requests = cursor.fetchall()
+
+        return [dict(request) for request in requests]
+
+    finally:
+        connection.close()
+        
+def approve_password_reset_request(request_id, admin_id, admin_note=None):
+
+    connection = sqlite3.connect(DATABASE_PATH)
+    connection.row_factory = sqlite3.Row
+
+    try:
+        cursor = connection.cursor()
+
+        cursor.execute("""
+            SELECT id
+            FROM password_reset_requests
+            WHERE id = ? AND status = 'PENDING'
+        """, (request_id,))
+
+        request = cursor.fetchone()
+
+        if not request:
+            return {
+                "success": False,
+                "message": "Pending request not found."
+            }
+
+        cursor.execute("""
+            UPDATE password_reset_requests
+            SET
+                status = 'APPROVED',
+                reviewed_by = ?,
+                reviewed_at = CURRENT_TIMESTAMP,
+                admin_note = ?
+            WHERE id = ? AND status = 'PENDING'
+        """, (admin_id, admin_note, request_id))
+
+        if cursor.rowcount != 1:
+            return {
+                "success": False,
+                "message": "Request could not be approved."
+            }
+
+        connection.commit()
+
+        return {
+            "success": True,
+            "message": "Password reset request approved."
+        }
+
+    except Exception:
+        connection.rollback()
+        raise
+
+    finally:
+        connection.close()
+
+
+def reject_password_reset_request(request_id, admin_id, admin_note=None):
+
+    connection = sqlite3.connect(DATABASE_PATH)
+
+    try:
+        cursor = connection.cursor()
+
+        cursor.execute("""
+            UPDATE password_reset_requests
+            SET
+                status = 'REJECTED',
+                reviewed_by = ?,
+                reviewed_at = CURRENT_TIMESTAMP,
+                admin_note = ?
+            WHERE id = ? AND status = 'PENDING'
+        """, (admin_id, admin_note, request_id))
+
+        if cursor.rowcount != 1:
+            return {
+                "success": False,
+                "message": "Pending request not found."
+            }
+
+        connection.commit()
+
+        return {
+            "success": True,
+            "message": "Password reset request rejected."
+        }
+
+    except Exception:
+        connection.rollback()
+        raise
+
+    finally:
+        connection.close()
+
+def create_password_reset_tokens_table():
+
+    connection = sqlite3.connect(DATABASE_PATH)
+
+    try:
+        cursor = connection.cursor()
+
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS password_reset_tokens (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                user_id INTEGER NOT NULL,
+                request_id INTEGER NOT NULL,
+                token_hash TEXT NOT NULL UNIQUE,
+                expires_at TEXT NOT NULL,
+                used INTEGER DEFAULT 0,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+
+                FOREIGN KEY (user_id) REFERENCES users(id),
+                FOREIGN KEY (request_id)
+                    REFERENCES password_reset_requests(id)
+            )
+        """)
+
+        connection.commit()
+
+    finally:
+        connection.close()
+
+
+
+def generate_password_reset_token(request_id):
+
+    connection = sqlite3.connect(DATABASE_PATH)
+    connection.row_factory = sqlite3.Row
+
+    try:
+        cursor = connection.cursor()
+
+        cursor.execute("""
+            SELECT
+                pr.id AS request_id,
+                pr.user_id,
+                pr.status,
+                u.username,
+                u.email
+            FROM password_reset_requests pr
+            JOIN users u ON pr.user_id = u.id
+            WHERE pr.id = ?
+        """, (request_id,))
+
+        request = cursor.fetchone()
+
+        if not request or request["status"] != "APPROVED":
+            return {
+                "success": False,
+                "message": "Approved password reset request not found."
+            }
+
+        if not request["email"]:
+            return {
+                "success": False,
+                "message": "Registered email not found."
+            }
+
+        # Generate a secure random token
+        token = secrets.token_urlsafe(32)
+
+        # Store only the SHA-256 hash
+        token_hash = hashlib.sha256(
+            token.encode("utf-8")
+        ).hexdigest()
+
+        # Token expires after 15 minutes
+        expires_at = (
+            datetime.now(timezone.utc) + timedelta(minutes=15)
+        ).isoformat()
+
+        # Invalidate previous unused tokens for this request
+        cursor.execute("""
+            UPDATE password_reset_tokens
+            SET used = 1
+            WHERE request_id = ? AND used = 0
+        """, (request_id,))
+
+        cursor.execute("""
+            INSERT INTO password_reset_tokens (
+                user_id,
+                request_id,
+                token_hash,
+                expires_at
+            )
+            VALUES (?, ?, ?, ?)
+        """, (
+            request["user_id"],
+            request_id,
+            token_hash,
+            expires_at
+        ))
+
+        connection.commit()
+
+        return {
+            "success": True,
+            "token": token,
+            "username": request["username"],
+            "email": request["email"]
+        }
+
+    except Exception:
+        connection.rollback()
+        raise
+
+    finally:
+        connection.close()
+
+
+def complete_password_reset(token, new_password_hash):
+
+    token_hash = hashlib.sha256(
+        token.encode("utf-8")
+    ).hexdigest()
+
+    connection = sqlite3.connect(DATABASE_PATH)
+    connection.row_factory = sqlite3.Row
+
+    try:
+        cursor = connection.cursor()
+
+        # Prevent two requests from using the same token simultaneously
+        cursor.execute("BEGIN IMMEDIATE")
+
+        # Find the reset token and related request
+        cursor.execute("""
+            SELECT
+                t.id AS token_id,
+                t.user_id,
+                t.expires_at,
+                t.used,
+                pr.status,
+                pr.completed_at
+            FROM password_reset_tokens t
+            JOIN password_reset_requests pr
+                ON t.request_id = pr.id
+            WHERE t.token_hash = ?
+        """, (token_hash,))
+
+        reset_data = cursor.fetchone()
+
+        if not reset_data:
+            connection.rollback()
+            return {
+                "success": False,
+                "message": "Invalid password reset link."
+            }
+
+        if reset_data["used"] == 1:
+            connection.rollback()
+            return {
+                "success": False,
+                "message": "This password reset link has already been used."
+            }
+
+        if reset_data["status"] != "APPROVED":
+            connection.rollback()
+            return {
+                "success": False,
+                "message": "Password reset request is not approved."
+            }
+
+        if reset_data["completed_at"] is not None:
+            connection.rollback()
+            return {
+                "success": False,
+                "message": "Password reset is already completed."
+            }
+
+        # Check token expiry
+        expiry_time = datetime.fromisoformat(
+            reset_data["expires_at"]
+        )
+
+        if expiry_time.tzinfo is None:
+            expiry_time = expiry_time.replace(
+                tzinfo=timezone.utc
+            )
+
+        if expiry_time <= datetime.now(timezone.utc):
+            connection.rollback()
+            return {
+                "success": False,
+                "message": "Password reset link has expired."
+            }
+
+        # Mark token as used
+        cursor.execute("""
+            UPDATE password_reset_tokens
+            SET used = 1
+            WHERE id = ? AND used = 0
+        """, (reset_data["token_id"],))
+
+        if cursor.rowcount != 1:
+            connection.rollback()
+            return {
+                "success": False,
+                "message": "Invalid or already used password reset link."
+            }
+
+        # Update employee password
+        cursor.execute("""
+            UPDATE users
+            SET password_hash = ?
+            WHERE id = ?
+        """, (
+            new_password_hash,
+            reset_data["user_id"]
+        ))
+
+        if cursor.rowcount != 1:
+            connection.rollback()
+            return {
+                "success": False,
+                "message": "User account not found."
+            }
+
+        # Mark password reset request as completed
+        completed_at = datetime.now(timezone.utc).isoformat()
+
+        cursor.execute("""
+            UPDATE password_reset_requests
+            SET completed_at = ?
+            WHERE id = (
+                SELECT request_id
+                FROM password_reset_tokens
+                WHERE id = ?
+            )
+        """, (
+            completed_at,
+            reset_data["token_id"]
+        ))
+
+        connection.commit()
+
+        return {
+            "success": True,
+            "message": "Password reset successfully."
+        }
+
+    except Exception:
+        connection.rollback()
+        raise
+
+    finally:
+        connection.close()
+
+
+def invalidate_password_reset_token(request_id):
+    connection = sqlite3.connect(DATABASE_PATH)
+
+    try:
+        cursor = connection.cursor()
+
+        cursor.execute("""
+            UPDATE password_reset_tokens
+            SET used = 1
+            WHERE request_id = ? AND used = 0
+        """, (request_id,))
+
+        connection.commit()
+
+        return True
+
+    except Exception:
+        connection.rollback()
+        raise
 
     finally:
         connection.close()

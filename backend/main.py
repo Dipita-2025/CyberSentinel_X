@@ -1,6 +1,11 @@
 
 import datetime
+import secrets
 
+from email_service import (
+    send_activation_email,
+    send_password_reset_email
+)
 from fastapi import FastAPI, HTTPException, Depends
 from fastapi import UploadFile, File
 from pathlib import Path
@@ -15,17 +20,30 @@ from live_capture_worker import (
 from schemas import (
     AccessRequest,
     LoginRequest,
+    PasswordResetRequest,
+    PasswordResetCompleteRequest,
     RoleCreate,
     PermissionRequest,
     ApplicationCreate,
     UserRoleUpdate,
     UserCreate,
-    SystemSettings
+    SystemSettings,
+    ActivationRequest
 )
 
 
 from database import (
     create_database,
+    create_activation_tokens_table,
+    create_password_reset_request,
+    approve_password_reset_request,
+    reject_password_reset_request,
+    create_password_reset_tokens_table,
+    generate_password_reset_token,
+    complete_password_reset,
+    create_password_reset_requests_table,
+    get_pending_password_reset_requests,
+    activate_user_with_token,
     create_rbac_tables,
     seed_initial_roles,
     seed_initial_applications,
@@ -46,10 +64,11 @@ from database import (
     get_all_users,
     update_user_role,
     create_user,
+    create_pending_user,
+    generate_activation_token,
+    get_login_status,
     rename_user,
     update_user_role,
-    create_user,
-    rename_user,
     get_network_flow_logs,
     create_settings_table,
     get_system_settings,
@@ -59,6 +78,9 @@ from database import (
     record_failed_login,
     reset_login_attempts,
     delete_expired_access_logs,
+    approve_password_reset_request,
+    invalidate_password_reset_token,
+    get_approved_password_reset_requests,
 )
 
 from auth.security import (
@@ -207,6 +229,9 @@ app.add_middleware(
 # Initialize database tables
 create_database()
 create_users_table()
+create_activation_tokens_table(),
+create_password_reset_requests_table()
+create_password_reset_tokens_table()
 create_rbac_tables()
 create_settings_table()
 
@@ -220,6 +245,306 @@ seed_initial_roles()
 seed_initial_applications()
 seed_initial_permissions()
 
+
+@app.post("/request-password-reset")
+def request_password_reset(request: PasswordResetRequest):
+
+    result = create_password_reset_request(
+        username=request.username,
+        email=request.email,
+        reason=request.reason
+    )
+
+    if not result["success"]:
+        raise HTTPException(
+            status_code=400,
+            detail="Unable to submit request. Check your details."
+        )
+
+    return {
+        "message": result["message"]
+    }
+
+
+@app.post("/reset-password")
+def reset_password(request: PasswordResetCompleteRequest):
+    # Load password policy settings
+    saved_settings = get_system_settings()
+    settings = {**DEFAULT_SYSTEM_SETTINGS, **saved_settings}
+
+    # Validate the new password
+    is_valid, message = validate_password(
+        password=request.new_password,
+        min_length=settings["passwordMinLength"],
+        require_strong=settings["requireStrongPassword"]
+    )
+
+    if not is_valid:
+        raise HTTPException(status_code=400, detail=message)
+
+    # Hash the new password
+    new_password_hash = hash_password(request.new_password)
+
+    # Complete password reset using the one-time token
+    result = complete_password_reset(
+        token=request.token,
+        new_password_hash=new_password_hash
+    )
+
+    if not result["success"]:
+        raise HTTPException(
+            status_code=400,
+            detail=result["message"]
+        )
+
+    return {
+        "message": "Password reset successfully. You can now log in."
+    }
+
+
+@app.get("/admin/password-reset-requests")
+def view_password_reset_requests(
+    current_user: dict = Depends(require_admin)
+):
+
+    requests = get_pending_password_reset_requests()
+
+    return {
+        "total": len(requests),
+        "requests": requests
+    }
+
+@app.get("/admin/password-reset-requests/approved")
+def view_approved_password_reset_requests(
+    current_user: dict = Depends(require_admin)
+):
+
+    requests = get_approved_password_reset_requests()
+
+    return {
+        "total": len(requests),
+        "requests": requests
+    }
+
+
+
+@app.post("/admin/password-reset-requests/{request_id}/approve")
+def approve_password_reset(
+    request_id: int,
+    admin_note: str = "",
+    current_user: dict = Depends(require_admin)
+):
+
+    # Step 1: Get the admin account
+    admin = get_user_by_username(current_user["sub"])
+
+    if not admin:
+        raise HTTPException(
+            status_code=404,
+            detail="Admin account not found."
+        )
+
+    # Step 2: Approve the password reset request
+    result = approve_password_reset_request(
+        request_id=request_id,
+        admin_id=admin["id"],
+        admin_note=admin_note
+    )
+
+    if not result["success"]:
+        raise HTTPException(
+            status_code=404,
+            detail=result["message"]
+        )
+
+    # Step 3: Generate a secure password reset token
+    token_result = generate_password_reset_token(request_id)
+
+    if not token_result["success"]:
+        raise HTTPException(
+            status_code=500,
+            detail=(
+                "Request approved, but reset token "
+                "generation failed."
+            )
+        )
+
+    # Step 4: Create the password reset link
+    reset_link = (
+        "http://localhost:5173/reset-password"
+        f"?token={token_result['token']}"
+    )
+
+  
+    # Step 5: Send the reset email
+    try:
+        send_password_reset_email(
+            receiver_email=token_result["email"],
+            username=token_result["username"],
+            reset_link=reset_link
+        )
+
+    except Exception as e:
+        print("PASSWORD RESET EMAIL ERROR:", repr(e))
+
+        # Invalidate the unused reset token
+        try:
+            invalidate_password_reset_token(request_id)
+        except Exception as token_error:
+            print("TOKEN INVALIDATION ERROR:", repr(token_error))
+
+        raise HTTPException(
+            status_code=500,
+            detail=(
+                "Request approved, but password reset "
+                "email could not be sent. Please contact "
+                "the administrator."
+            )
+        )
+
+    # Step 6: Return success
+    return {
+        "message": (
+            "Request approved and password reset "
+            "email sent successfully."
+        )
+    }
+
+
+@app.post("/admin/password-reset-requests/{request_id}/resend")
+def resend_password_reset_email(
+    request_id: int,
+    current_user: dict = Depends(require_admin)
+):
+    # Generate a fresh token for the approved request
+    token_result = generate_password_reset_token(request_id)
+
+    if not token_result["success"]:
+        raise HTTPException(
+            status_code=400,
+            detail=token_result["message"]
+        )
+
+    # Create the reset link
+    reset_link = (
+        "http://localhost:5173/reset-password"
+        f"?token={token_result['token']}"
+    )
+
+    # Send the reset email
+    try:
+        send_password_reset_email(
+            receiver_email=token_result["email"],
+            username=token_result["username"],
+            reset_link=reset_link
+        )
+
+    except Exception as e:
+        print("PASSWORD RESET RESEND ERROR:", repr(e))
+
+        invalidate_password_reset_token(request_id)
+
+        raise HTTPException(
+            status_code=500,
+            detail="Reset email could not be sent. Please try again."
+        )
+
+    return {
+        "message": "Password reset email resent successfully."
+    }
+
+
+
+
+@app.post("/admin/password-reset-requests/{request_id}/reject")
+def reject_password_reset(
+    request_id: int,
+    admin_note: str = "",
+    current_user: dict = Depends(require_admin)
+):
+
+    admin = get_user_by_username(current_user["sub"])
+
+    if not admin:
+        raise HTTPException(
+            status_code=404,
+            detail="Admin account not found."
+        )
+
+    result = reject_password_reset_request(
+        request_id=request_id,
+        admin_id=admin["id"],
+        admin_note=admin_note
+    )
+
+    if not result["success"]:
+        raise HTTPException(
+            status_code=404,
+            detail=result["message"]
+        )
+
+    return {
+        "message": result["message"]
+    }
+
+
+@app.post("/activate-account")
+def activate_account(request: ActivationRequest):
+
+    # Load password policy settings
+    saved_settings = get_system_settings()
+    settings = {**DEFAULT_SYSTEM_SETTINGS, **saved_settings}
+
+    # Validate the new password
+    is_valid, message = validate_password(
+        password=request.new_password,
+        min_length=settings["passwordMinLength"],
+        require_strong=settings["requireStrongPassword"]
+    )
+
+    if not is_valid:
+        raise HTTPException(
+            status_code=400,
+            detail=message
+        )
+
+    # Hash the new password
+    hashed_password = hash_password(request.new_password)
+
+    # Activate account using the one-time token
+    result = activate_user_with_token(
+        request.token,
+        hashed_password
+    )
+
+    if result == "invalid_token":
+        raise HTTPException(
+            status_code=400,
+            detail="Invalid or already used activation link"
+        )
+
+    if result == "expired_token":
+        raise HTTPException(
+            status_code=400,
+            detail="Activation link has expired"
+        )
+
+    if result == "account_not_pending":
+        raise HTTPException(
+            status_code=400,
+            detail="Account cannot be activated"
+        )
+
+    if result != "success":
+        raise HTTPException(
+            status_code=500,
+            detail="Account activation failed"
+        )
+
+    return {
+        "message": "Account activated successfully. You can now log in."
+    }
+
 @app.post("/login")
 def login(request: LoginRequest):
     user = get_user_by_username(request.username)
@@ -229,6 +554,13 @@ def login(request: LoginRequest):
             status_code=401,
             detail="Invalid username or password"
         )
+
+    # Check whether the account is active
+    if user.get("account_status") != "ACTIVE":
+        raise HTTPException(
+             status_code=403,
+            detail="Account is not activated or is disabled."
+      )
 
     # Load configured system settings
     saved_settings = get_system_settings()
@@ -303,49 +635,75 @@ def get_users(current_user: dict = Depends(require_admin)):
         "users": users
     }
 
+
+
+
 @app.post("/users")
 def admin_create_user(
     user: UserCreate,
     current_user: dict = Depends(require_admin)
 ):
-    # Load password policy settings
-    saved_settings = get_system_settings()
-    settings = {**DEFAULT_SYSTEM_SETTINGS, **saved_settings}
+    # Step 1: Generate a temporary password internally
+    temporary_password = secrets.token_urlsafe(32)
+    temporary_password_hash = hash_password(temporary_password)
 
-    # Validate password
-    is_valid, message = validate_password(
-        password=user.password,
-        min_length=settings["passwordMinLength"],
-        require_strong=settings["requireStrongPassword"]
+    # Step 2: Create pending user account
+    user_id = create_pending_user(
+        username=user.username,
+        full_name=user.full_name,
+        email=user.email,
+        password_hash=temporary_password_hash,
+        role=user.role,
+        phone=user.phone,
+        department=user.department
     )
 
-    if not is_valid:
+    if user_id is None:
         raise HTTPException(
             status_code=400,
-            detail=message
+            detail="Username or email already exists, or role does not exist."
         )
 
-    # Hash password
-    hashed_password = hash_password(user.password)
+    # Step 3: Generate one-time activation token
+    activation_token = generate_activation_token(user_id)
 
-    # Create user
-    success = create_user(
-        user.username,
-        hashed_password,
-        user.role
+    if not activation_token:
+        raise HTTPException(
+            status_code=500,
+            detail="Activation token generation failed."
+        )
+
+    # Step 4: Create activation link
+    activation_link = (
+        f"http://localhost:5173/activate-account"
+        f"?token={activation_token}"
     )
 
-    if not success:
-        raise HTTPException(
-            status_code=400,
-            detail="Username already exists or role does not exist"
+    # Step 5: Send activation email
+    try:
+        send_activation_email(
+            receiver_email=user.email,
+            username=user.username,
+            activation_link=activation_link
         )
 
+    except Exception as e:
+        print("EMAIL SENDING ERROR:", repr(e))
+
+        raise HTTPException(
+            status_code=500,
+            detail="Account created, but activation email could not be sent. Contact administrator."
+        )
+
+    # Step 6: Return success response
     return {
-        "message": "User created successfully",
+        "message": "User created and activation email sent successfully.",
         "username": user.username,
-        "role": user.role
+        "role": user.role,
+        "account_status": "PENDING_ACTIVATION"
     }
+
+
 
 @app.get("/applications")
 def get_applications(current_user: dict = Depends(require_admin)):
@@ -845,3 +1203,6 @@ def read_notification_preferences(
         "accessRequestAlerts": settings["accessRequestAlerts"],
         "systemNotifications": settings["systemNotifications"]
     }
+
+
+
