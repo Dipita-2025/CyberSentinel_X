@@ -60,9 +60,13 @@ class UserRoleUpdate(BaseModel):
 
 
 class UserCreate(BaseModel):
-    username: str
-    password: str
+    username: str = Field(min_length=3, max_length=50)
+    full_name: str = Field(min_length=2, max_length=100)
+    email: str = Field(min_length=5, max_length=254)
     role: str = "employee"
+    phone: str | None = None
+    department: str | None = None
+
 
 
 # System settings
@@ -85,3 +89,17 @@ class SystemSettings(BaseModel):
 
     maintenanceMode: bool
     logRetention: int = Field(ge=30, le=365)
+
+
+class ActivationRequest(BaseModel):
+    token: str = Field(min_length=20, max_length=200)
+    new_password: str = Field(min_length=8, max_length=128)
+
+class PasswordResetRequest(BaseModel):
+    username: str = Field(..., min_length=3, max_length=50)
+    email: str = Field(..., min_length=5, max_length=254)
+    reason: str = Field(..., min_length=5, max_length=500)
+
+class PasswordResetCompleteRequest(BaseModel):
+    token: str = Field(..., min_length=20)
+    new_password: str = Field(..., min_length=8, max_length=128)

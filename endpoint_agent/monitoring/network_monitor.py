@@ -46,69 +46,104 @@ class NetworkMonitor:
         except OSError:
             return ""
 
+    
     def _get_windows_network_info(self):
         script = r"""
-$routes = @(
-    Get-NetRoute -AddressFamily IPv4 `
-        -DestinationPrefix '0.0.0.0/0' `
-        -ErrorAction SilentlyContinue
-)
+    $ErrorActionPreference = 'SilentlyContinue'
 
-$rankedRoutes = @(
-    foreach ($route in $routes) {
-        $ipInterface = Get-NetIPInterface `
-            -AddressFamily IPv4 `
-            -InterfaceIndex $route.InterfaceIndex `
-            -ErrorAction SilentlyContinue |
-            Select-Object -First 1
+    $activeName = ''
+    $gateway = ''
 
-        $metric = [int]$route.RouteMetric
 
-        if ($null -ne $ipInterface) {
-            $metric += [int]$ipInterface.InterfaceMetric
+
+    $routes = @(
+        Get-NetRoute -AddressFamily IPv4 `
+            -DestinationPrefix '0.0.0.0/0' |
+        Where-Object {
+            $_.NextHop -ne '0.0.0.0'
         }
+    )
 
-        [PSCustomObject]@{
-            InterfaceIndex = [int]$route.InterfaceIndex
-            Gateway = [string]$route.NextHop
-            Metric = $metric
+    $rankedRoutes = @(
+        foreach ($route in $routes) {
+
+            $adapter = Get-NetAdapter `
+                -InterfaceIndex $route.InterfaceIndex
+
+            if ($null -eq $adapter -or $adapter.Status -ne 'Up') {
+                continue
+            }
+
+            $ipInterface = Get-NetIPInterface `
+                -AddressFamily IPv4 `
+                -InterfaceIndex $route.InterfaceIndex
+
+            $metric = [int]$route.RouteMetric
+
+            if ($null -ne $ipInterface) {
+                $metric += [int]$ipInterface.InterfaceMetric
+            }
+
+            [PSCustomObject]@{
+                InterfaceIndex = [int]$route.InterfaceIndex
+                Gateway = [string]$route.NextHop
+                Metric = $metric
+                Name = [string]$adapter.Name
+            }
         }
-    }
-)
+    )
 
-$route = $rankedRoutes |
-    Sort-Object Metric |
-    Select-Object -First 1
-
-$adapterName = ''
-$gateway = ''
-
-if ($null -ne $route) {
-    $adapter = Get-NetAdapter `
-        -InterfaceIndex $route.InterfaceIndex `
-        -ErrorAction SilentlyContinue |
+    $route = $rankedRoutes |
+        Sort-Object Metric |
         Select-Object -First 1
 
-    if ($null -ne $adapter) {
-        $adapterName = [string]$adapter.Name
+    if ($null -ne $route) {
+        $activeName = $route.Name
+        $gateway = $route.Gateway
     }
 
-    $gateway = [string]$route.Gateway
-}
 
-$interfaces = @(
-    Get-NetAdapter -ErrorAction SilentlyContinue |
-    Where-Object { $_.Status -eq 'Up' } |
-    Select-Object -ExpandProperty Name |
-    Sort-Object -Unique
-)
 
-[PSCustomObject]@{
-    active_interface = $adapterName
-    gateway = $gateway
-    interfaces = $interfaces
-} | ConvertTo-Json -Compress -Depth 3
-"""
+    if ([string]::IsNullOrWhiteSpace($activeName)) {
+
+        $configs = @(
+            Get-NetIPConfiguration |
+            Where-Object {
+                $_.NetAdapter.Status -eq 'Up' -and
+                $_.IPv4Address -and
+                $_.IPv4Address.IPAddress -notlike '169.254.*'
+            }
+        )
+
+        $config = $configs |
+            Select-Object -First 1
+
+        if ($null -ne $config) {
+            $activeName = [string]$config.NetAdapter.Name
+
+            if ($config.IPv4DefaultGateway) {
+                $gateway = [string]$config.IPv4DefaultGateway.NextHop
+            }
+        }
+    }
+
+
+
+    $interfaces = @(
+        Get-NetAdapter |
+        Where-Object {
+            $_.Status -eq 'Up'
+        } |
+        Select-Object -ExpandProperty Name |
+        Sort-Object -Unique
+    )
+
+    [PSCustomObject]@{
+        active_interface = $activeName
+        gateway = $gateway
+        interfaces = @($interfaces)
+    } | ConvertTo-Json -Compress -Depth 4
+    """
 
         output = self._run_command(
             [
@@ -118,10 +153,13 @@ $interfaces = @(
                 "-Command",
                 script,
             ],
-            timeout=12.0,
+            timeout=15.0,
         )
 
         if not output:
+            logger.error(
+                "Windows network discovery returned no output."
+            )
             return "", "", ()
 
         try:
@@ -134,7 +172,9 @@ $interfaces = @(
                 data.get("active_interface") or ""
             ).strip()
 
-            gateway = str(data.get("gateway") or "").strip()
+            gateway = str(
+                data.get("gateway") or ""
+            ).strip()
 
             interfaces = data.get("interfaces") or []
 
@@ -147,10 +187,27 @@ $interfaces = @(
                 if str(item).strip()
             }))
 
+            # Ensure the selected adapter is included.
+            if active_interface and active_interface not in interfaces:
+                interfaces = tuple(sorted(
+                    set(interfaces) | {active_interface}
+                ))
+
+            logger.info(
+                "Windows network discovery: active=%s, gateway=%s, "
+                "interfaces=%s",
+                active_interface,
+                gateway,
+                interfaces,
+            )
+
             return active_interface, gateway, interfaces
 
         except (ValueError, TypeError) as exc:
-            logger.warning("Could not parse Windows network data: %s", exc)
+            logger.exception(
+                "Could not parse Windows network information: %s",
+                exc,
+            )
             return "", "", ()
 
     def _get_linux_route(self):

@@ -46,6 +46,26 @@ const getMyApplications = async () => {
   return response.data;
 };
 
+// Submit an employee password reset request
+const requestPasswordReset = async (requestData) => {
+  const response = await api.post(
+    "/request-password-reset",
+    requestData
+  );
+
+  return response.data;
+};
+
+// Set a new password using the one-time email token
+const resetPassword = async (resetData) => {
+  const response = await api.post(
+    "/reset-password",
+    resetData
+  );
+
+  return response.data;
+};
+
 const logout = () => {
   localStorage.removeItem("access_token");
 };
@@ -54,6 +74,8 @@ const authService = {
   login,
   getCurrentUser,
   getMyApplications,
+  requestPasswordReset,
+  resetPassword,
   logout,
 };
 
