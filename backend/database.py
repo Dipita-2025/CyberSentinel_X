@@ -1,10 +1,15 @@
 
 import sqlite3
-from pathlib import Path
 import json
 
+from pathlib import Path
+from datetime import datetime, timedelta, timezone
 
-# Database location
+
+# =========================================================
+# DATABASE LOCATION
+# =========================================================
+
 DATABASE_PATH = (
     Path(__file__).parent
     / "logs"
@@ -12,70 +17,315 @@ DATABASE_PATH = (
 )
 
 
+# =========================================================
+# DATABASE CONNECTION
+# =========================================================
+
+def get_connection(row_factory=False):
+
+    DATABASE_PATH.parent.mkdir(
+        parents=True,
+        exist_ok=True
+    )
+
+    connection = sqlite3.connect(
+        DATABASE_PATH,
+        timeout=30
+    )
+
+    connection.execute("PRAGMA foreign_keys = ON")
+    connection.execute("PRAGMA busy_timeout = 30000")
+
+    if row_factory:
+        connection.row_factory = sqlite3.Row
+
+    return connection
+
+
+def get_current_timestamp():
+
+    return datetime.now(timezone.utc).isoformat()
+
+
+# =========================================================
+# DATABASE INITIALIZATION
+# =========================================================
+
 def create_database():
 
-    DATABASE_PATH.parent.mkdir(parents=True, exist_ok=True)
+    connection = get_connection()
 
-    connection = sqlite3.connect(DATABASE_PATH)
-    cursor = connection.cursor()
+    try:
+        cursor = connection.cursor()
 
-    # Create access_logs table
-    cursor.execute("""
-        CREATE TABLE IF NOT EXISTS access_logs (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            username TEXT,
-            device TEXT,
-            user_trust REAL,
-            device_trust REAL,
-            ip_reputation REAL,
-            ml_risk REAL,
-            attack_probability REAL,
-            prediction TEXT,
-            trust_score REAL,
-            decision TEXT,
-            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-        )
-    """)
-
-    # Create network_flow_logs table
-    cursor.execute("""
-        CREATE TABLE IF NOT EXISTS network_flow_logs (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            src_ip TEXT,
-            dst_ip TEXT,
-            src_port INTEGER,
-            dst_port INTEGER,
-            protocol TEXT,
-            flow_duration REAL,
-            prediction TEXT,
-            attack_probability REAL,
-            ml_risk REAL,
-            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-        )
-    """)
-
-    # Check existing access_logs columns
-    cursor.execute("PRAGMA table_info(access_logs)")
-    existing_columns = [
-        column[1] for column in cursor.fetchall()
-    ]
-
-    # Add new columns to an existing database
-    if "attack_probability" not in existing_columns:
+        # Remove obsolete network capture storage.
         cursor.execute("""
-            ALTER TABLE access_logs
-            ADD COLUMN attack_probability REAL
+            DROP TABLE IF EXISTS network_flow_logs
         """)
 
-    if "prediction" not in existing_columns:
+        # Remove obsolete dedicated IP reputation cache.
         cursor.execute("""
-            ALTER TABLE access_logs
-            ADD COLUMN prediction TEXT
+            DROP TABLE IF EXISTS ip_reputation_assessments
         """)
 
-    connection.commit()
-    connection.close()
+        # Historical login events.
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS login_attempt_history (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                username TEXT NOT NULL,
+                success INTEGER NOT NULL CHECK (success IN (0, 1)),
+                ip_address TEXT,
+                failure_reason TEXT,
+                created_at TEXT NOT NULL
+            )
+        """)
 
+        cursor.execute("""
+            CREATE INDEX IF NOT EXISTS
+            idx_login_history_username_time
+            ON login_attempt_history(username, created_at)
+        """)
+
+        # Access logs.
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS access_logs (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                username TEXT,
+                device TEXT,
+                user_trust REAL,
+                device_trust REAL,
+                ip_reputation REAL,
+                ml_risk REAL,
+                attack_probability REAL,
+                prediction TEXT,
+                trust_score REAL,
+                decision TEXT,
+                ip_address TEXT,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            )
+        """)
+
+                # User access contexts.
+        # Store only environment identifiers, IP change information,
+        # and reusable ML risk.
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS user_access_contexts (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+
+                username TEXT NOT NULL,
+                context_key TEXT NOT NULL,
+
+                browser TEXT NOT NULL,
+                platform TEXT NOT NULL,
+                user_agent TEXT NOT NULL,
+                language TEXT NOT NULL,
+
+                last_ip_address TEXT,
+                previous_ip_address TEXT,
+                last_ip_changed_at TEXT,
+
+                ml_risk REAL,
+
+                assessed_at TEXT,
+                expires_at TEXT,
+
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL,
+
+                UNIQUE(username, context_key)
+            )
+        """)
+
+        # Migrate an existing context table to the reduced schema.
+        cursor.execute("""
+            PRAGMA table_info(user_access_contexts)
+        """)
+
+        context_columns = {
+            column[1]
+            for column in cursor.fetchall()
+        }
+
+        required_context_columns = {
+            "id",
+            "username",
+            "context_key",
+            "browser",
+            "platform",
+            "user_agent",
+            "language",
+            "last_ip_address",
+            "previous_ip_address",
+            "last_ip_changed_at",
+            "ml_risk",
+            "assessed_at",
+            "expires_at",
+            "created_at",
+            "updated_at"
+        }
+
+        if context_columns != required_context_columns:
+
+            cursor.execute("""
+                CREATE TABLE user_access_contexts_new (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+
+                    username TEXT NOT NULL,
+                    context_key TEXT NOT NULL,
+
+                    browser TEXT NOT NULL,
+                    platform TEXT NOT NULL,
+                    user_agent TEXT NOT NULL,
+                    language TEXT NOT NULL,
+
+                    last_ip_address TEXT,
+                    previous_ip_address TEXT,
+                    last_ip_changed_at TEXT,
+
+                    ml_risk REAL,
+
+                    assessed_at TEXT,
+                    expires_at TEXT,
+
+                    created_at TEXT NOT NULL,
+                    updated_at TEXT NOT NULL,
+
+                    UNIQUE(username, context_key)
+                )
+            """)
+
+            # Preserve the useful existing context information.
+            preserved_columns = [
+                "id",
+                "username",
+                "context_key",
+                "browser",
+                "platform",
+                "user_agent",
+                "language",
+                "last_ip_address",
+                "previous_ip_address",
+                "last_ip_changed_at",
+                "ml_risk",
+                "assessed_at",
+                "expires_at",
+                "created_at",
+                "updated_at"
+            ]
+
+            available_columns = [
+                column
+                for column in preserved_columns
+                if column in context_columns
+            ]
+
+            if available_columns:
+
+                columns_sql = ", ".join(available_columns)
+
+                cursor.execute(f"""
+                    INSERT INTO user_access_contexts_new (
+                        {columns_sql}
+                    )
+                    SELECT
+                        {columns_sql}
+                    FROM user_access_contexts
+                """)
+
+            cursor.execute("""
+                DROP TABLE user_access_contexts
+            """)
+
+            cursor.execute("""
+                ALTER TABLE user_access_contexts_new
+                RENAME TO user_access_contexts
+            """)
+
+        cursor.execute("""
+            CREATE INDEX IF NOT EXISTS
+            idx_user_access_contexts_username
+            ON user_access_contexts(username)
+        """)
+
+        cursor.execute("""
+            CREATE INDEX IF NOT EXISTS
+            idx_user_access_contexts_ip
+            ON user_access_contexts(last_ip_address)
+        """)
+        
+        cursor.execute("""
+            CREATE INDEX IF NOT EXISTS
+            idx_user_access_contexts_username
+            ON user_access_contexts(username)
+        """)
+
+        cursor.execute("""
+            CREATE INDEX IF NOT EXISTS
+            idx_user_access_contexts_ip
+            ON user_access_contexts(last_ip_address)
+        """)
+
+        # Registered endpoint agents.
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS agent_devices (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                device_id TEXT UNIQUE NOT NULL,
+                token_hash TEXT NOT NULL,
+                is_active INTEGER NOT NULL DEFAULT 1
+                    CHECK (is_active IN (0, 1)),
+                created_at TEXT NOT NULL,
+                last_connected_at TEXT
+            )
+        """)
+
+        # User-device associations.
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS device_user_associations (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                username TEXT NOT NULL,
+                device_id TEXT NOT NULL,
+                associated_by TEXT NOT NULL,
+                associated_at TEXT NOT NULL,
+                UNIQUE(username, device_id)
+            )
+        """)
+
+        # Migrate existing access_logs columns.
+        cursor.execute("PRAGMA table_info(access_logs)")
+
+        existing_columns = {
+            column[1]
+            for column in cursor.fetchall()
+        }
+
+        migrations = {
+            "attack_probability": "REAL",
+            "prediction": "TEXT",
+            "ip_address": "TEXT"
+        }
+
+        for column_name, column_type in migrations.items():
+
+            if column_name not in existing_columns:
+
+                cursor.execute(f"""
+                    ALTER TABLE access_logs
+                    ADD COLUMN {column_name} {column_type}
+                """)
+
+        connection.commit()
+
+    except Exception:
+        connection.rollback()
+        raise
+
+    finally:
+        connection.close()
+
+
+# =========================================================
+# ACCESS LOG FUNCTIONS
+# =========================================================
 
 def save_access_log(
     username,
@@ -87,13 +337,31 @@ def save_access_log(
     attack_probability,
     prediction,
     trust_score,
-    decision
+    decision,
+    ip_address=None
 ):
-    connection = sqlite3.connect(DATABASE_PATH)
-    cursor = connection.cursor()
 
-    cursor.execute("""
-        INSERT INTO access_logs (
+    connection = get_connection()
+
+    try:
+        cursor = connection.cursor()
+
+        cursor.execute("""
+            INSERT INTO access_logs (
+                username,
+                device,
+                user_trust,
+                device_trust,
+                ip_reputation,
+                ml_risk,
+                attack_probability,
+                prediction,
+                trust_score,
+                decision,
+                ip_address
+            )
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        """, (
             username,
             device,
             user_trust,
@@ -103,73 +371,68 @@ def save_access_log(
             attack_probability,
             prediction,
             trust_score,
-            decision
+            decision,
+            ip_address
+        ))
 
-        )
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-    """, (
-        username,
-        device,
-        user_trust,
-        device_trust,
-        ip_reputation,
-        ml_risk,
-        attack_probability,
-        prediction,
-        trust_score,
-        decision,
+        connection.commit()
 
-        
-    ))
+    except Exception:
+        connection.rollback()
+        raise
 
-    connection.commit()
-    connection.close()
+    finally:
+        connection.close()
 
 
 def get_user_access_logs(username):
 
-    connection = sqlite3.connect(DATABASE_PATH)
-    connection.row_factory = sqlite3.Row
+    connection = get_connection(row_factory=True)
 
-    cursor = connection.cursor()
+    try:
+        cursor = connection.cursor()
 
-    cursor.execute("""
-        SELECT *
-        FROM access_logs
-        WHERE username = ?
-        ORDER BY id DESC
-    """, (username,))
+        cursor.execute("""
+            SELECT *
+            FROM access_logs
+            WHERE username = ?
+            ORDER BY id DESC
+        """, (username,))
 
-    logs = cursor.fetchall()
+        return [
+            dict(log)
+            for log in cursor.fetchall()
+        ]
 
-    connection.close()
-
-    return [dict(log) for log in logs]
+    finally:
+        connection.close()
 
 
 def get_access_logs():
 
-    connection = sqlite3.connect(DATABASE_PATH)
-    connection.row_factory = sqlite3.Row
+    connection = get_connection(row_factory=True)
 
-    cursor = connection.cursor()
+    try:
+        cursor = connection.cursor()
 
-    cursor.execute("""
-        SELECT *
-        FROM access_logs
-        ORDER BY id DESC
-    """)
+        cursor.execute("""
+            SELECT *
+            FROM access_logs
+            ORDER BY id DESC
+        """)
 
-    logs = cursor.fetchall()
+        return [
+            dict(log)
+            for log in cursor.fetchall()
+        ]
 
-    connection.close()
-
-    return [dict(log) for log in logs]
-
+    finally:
+        connection.close()
 
 
 def delete_expired_access_logs(retention_days: int):
-    connection = sqlite3.connect(DATABASE_PATH)
+
+    connection = get_connection()
 
     try:
         cursor = connection.cursor()
@@ -187,164 +450,292 @@ def delete_expired_access_logs(retention_days: int):
 
     finally:
         connection.close()
-        
+
+
+# =========================================================
+# USER AND LOGIN STATE TABLES
+# =========================================================
+
 def create_users_table():
-    connection = sqlite3.connect(DATABASE_PATH)
+
+    connection = get_connection()
 
     try:
         cursor = connection.cursor()
 
-        # Create users table if it does not exist
         cursor.execute("""
             CREATE TABLE IF NOT EXISTS users (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 username TEXT UNIQUE NOT NULL,
                 password_hash TEXT NOT NULL,
                 role TEXT DEFAULT 'user',
-                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-                failed_attempts INTEGER DEFAULT 0,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            )
+        """)
+
+        cursor.execute("PRAGMA table_info(users)")
+
+        columns = {
+            column[1]
+            for column in cursor.fetchall()
+        }
+
+        old_login_columns = {
+            "failed_attempts",
+            "locked_until",
+            "last_failed_login"
+        }
+
+        legacy_columns = old_login_columns.intersection(columns)
+
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS login_attempt_state (
+                username TEXT PRIMARY KEY,
+                failed_attempts INTEGER NOT NULL DEFAULT 0,
                 locked_until TEXT,
                 last_failed_login TEXT
             )
         """)
 
-        # Add missing columns to existing users tables
-        cursor.execute("PRAGMA table_info(users)")
-        existing_columns = {
-            column[1] for column in cursor.fetchall()
-        }
+        if legacy_columns:
 
-        if "failed_attempts" not in existing_columns:
-            cursor.execute("""
-                ALTER TABLE users
-                ADD COLUMN failed_attempts INTEGER DEFAULT 0
+            failed = (
+                "COALESCE(failed_attempts, 0)"
+                if "failed_attempts" in columns
+                else "0"
+            )
+
+            locked = (
+                "locked_until"
+                if "locked_until" in columns
+                else "NULL"
+            )
+
+            last_failed = (
+                "last_failed_login"
+                if "last_failed_login" in columns
+                else "NULL"
+            )
+
+            cursor.execute(f"""
+                INSERT OR IGNORE INTO login_attempt_state (
+                    username,
+                    failed_attempts,
+                    locked_until,
+                    last_failed_login
+                )
+                SELECT
+                    username,
+                    {failed},
+                    {locked},
+                    {last_failed}
+                FROM users
             """)
 
-        if "locked_until" not in existing_columns:
-            cursor.execute("""
-                ALTER TABLE users
-                ADD COLUMN locked_until TEXT
-            """)
+            if sqlite3.sqlite_version_info >= (3, 35, 0):
 
-        if "last_failed_login" not in existing_columns:
-            cursor.execute("""
-                ALTER TABLE users
-                ADD COLUMN last_failed_login TEXT
-            """)
+                for column in (
+                    "failed_attempts",
+                    "locked_until",
+                    "last_failed_login"
+                ):
+
+                    if column in columns:
+
+                        cursor.execute(
+                            f"ALTER TABLE users DROP COLUMN {column}"
+                        )
+
+            else:
+
+                cursor.execute("""
+                    CREATE TABLE users_new (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT,
+                        username TEXT UNIQUE NOT NULL,
+                        password_hash TEXT NOT NULL,
+                        role TEXT DEFAULT 'user',
+                        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+                    )
+                """)
+
+                cursor.execute("""
+                    INSERT INTO users_new (
+                        id,
+                        username,
+                        password_hash,
+                        role,
+                        created_at
+                    )
+                    SELECT
+                        id,
+                        username,
+                        password_hash,
+                        role,
+                        created_at
+                    FROM users
+                """)
+
+                cursor.execute("DROP TABLE users")
+
+                cursor.execute("""
+                    ALTER TABLE users_new
+                    RENAME TO users
+                """)
 
         connection.commit()
 
+    except Exception:
+        connection.rollback()
+        raise
+
     finally:
         connection.close()
-        
-        
-from datetime import datetime, timedelta, timezone
 
 
 def get_login_status(username):
-    connection = sqlite3.connect(DATABASE_PATH)
-    connection.row_factory = sqlite3.Row
+
+    connection = get_connection(row_factory=True)
 
     try:
         cursor = connection.cursor()
 
         cursor.execute("""
-            SELECT failed_attempts, locked_until
-            FROM users
-            WHERE username = ?
+            SELECT
+                COALESCE(s.failed_attempts, 0) AS failed_attempts,
+                s.locked_until
+            FROM users u
+            LEFT JOIN login_attempt_state s
+                ON u.username = s.username
+            WHERE u.username = ?
         """, (username,))
 
-        user = cursor.fetchone()
+        result = cursor.fetchone()
 
-        return dict(user) if user else None
+        return dict(result) if result else None
 
     finally:
         connection.close()
 
 
 def record_failed_login(username, max_attempts):
-    connection = sqlite3.connect(DATABASE_PATH)
+
+    connection = get_connection()
 
     try:
         cursor = connection.cursor()
 
+        current_time = get_current_timestamp()
+
         cursor.execute("""
-            UPDATE users
-            SET failed_attempts = failed_attempts + 1,
-                last_failed_login = ?
-            WHERE username = ?
-        """, (datetime.now(timezone.utc).isoformat(), username))
+            INSERT INTO login_attempt_state (
+                username,
+                failed_attempts,
+                last_failed_login
+            )
+            VALUES (?, 1, ?)
+
+            ON CONFLICT(username)
+            DO UPDATE SET
+                failed_attempts =
+                    login_attempt_state.failed_attempts + 1,
+                last_failed_login = excluded.last_failed_login
+        """, (username, current_time))
 
         cursor.execute("""
             SELECT failed_attempts
-            FROM users
+            FROM login_attempt_state
             WHERE username = ?
         """, (username,))
 
         result = cursor.fetchone()
 
         if result and result[0] >= max_attempts:
+
             locked_until = (
-                datetime.now(timezone.utc) + timedelta(minutes=15)
+                datetime.now(timezone.utc)
+                + timedelta(minutes=15)
             ).isoformat()
 
             cursor.execute("""
-                UPDATE users
+                UPDATE login_attempt_state
                 SET locked_until = ?
                 WHERE username = ?
             """, (locked_until, username))
 
         connection.commit()
 
+    except Exception:
+        connection.rollback()
+        raise
+
     finally:
         connection.close()
 
 
 def reset_login_attempts(username):
-    connection = sqlite3.connect(DATABASE_PATH)
+
+    connection = get_connection()
 
     try:
         cursor = connection.cursor()
 
         cursor.execute("""
-            UPDATE users
-            SET failed_attempts = 0,
+            INSERT INTO login_attempt_state (
+                username,
+                failed_attempts,
+                locked_until,
+                last_failed_login
+            )
+            VALUES (?, 0, NULL, NULL)
+
+            ON CONFLICT(username)
+            DO UPDATE SET
+                failed_attempts = 0,
                 locked_until = NULL,
                 last_failed_login = NULL
-            WHERE username = ?
         """, (username,))
 
         connection.commit()
+
+    except Exception:
+        connection.rollback()
+        raise
 
     finally:
         connection.close()
 
 
+# =========================================================
+# USER MANAGEMENT
+# =========================================================
+
 def create_user(username, password_hash, role="user"):
 
-    connection = sqlite3.connect(DATABASE_PATH)
+    connection = get_connection()
 
     try:
         cursor = connection.cursor()
 
-        # Check whether the role exists
         cursor.execute("""
-            SELECT role_id FROM roles
+            SELECT role_id
+            FROM roles
             WHERE role_name = ?
         """, (role,))
 
-        existing_role = cursor.fetchone()
-
-        if existing_role is None:
+        if cursor.fetchone() is None:
             return False
 
-        # Create the user
         cursor.execute("""
-            INSERT INTO users (username, password_hash, role)
+            INSERT INTO users (
+                username,
+                password_hash,
+                role
+            )
             VALUES (?, ?, ?)
         """, (username, password_hash, role))
 
         connection.commit()
+
         return True
 
     except sqlite3.IntegrityError:
@@ -356,33 +747,36 @@ def create_user(username, password_hash, role="user"):
 
 def get_user_by_username(username):
 
-    connection = sqlite3.connect(DATABASE_PATH)
-    connection.row_factory = sqlite3.Row
+    connection = get_connection(row_factory=True)
 
     try:
         cursor = connection.cursor()
 
-        cursor.execute(
-            "SELECT * FROM users WHERE username = ?",
-            (username,)
-        )
+        cursor.execute("""
+            SELECT *
+            FROM users
+            WHERE username = ?
+        """, (username,))
 
         user = cursor.fetchone()
+
         return dict(user) if user else None
 
     finally:
         connection.close()
 
 
+# =========================================================
+# RBAC TABLES
+# =========================================================
+
 def create_rbac_tables():
 
-    connection = sqlite3.connect(DATABASE_PATH)
+    connection = get_connection()
 
     try:
         cursor = connection.cursor()
-        cursor.execute("PRAGMA foreign_keys = ON")
 
-        # 1. Roles table
         cursor.execute("""
             CREATE TABLE IF NOT EXISTS roles (
                 role_id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -391,7 +785,6 @@ def create_rbac_tables():
             )
         """)
 
-        # 2. Applications table
         cursor.execute("""
             CREATE TABLE IF NOT EXISTS applications (
                 app_id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -400,7 +793,6 @@ def create_rbac_tables():
             )
         """)
 
-        # 3. Role permissions table
         cursor.execute("""
             CREATE TABLE IF NOT EXISTS role_permissions (
                 permission_id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -408,16 +800,68 @@ def create_rbac_tables():
                 app_id INTEGER NOT NULL,
                 can_access INTEGER NOT NULL DEFAULT 0,
 
-                FOREIGN KEY (role_id) REFERENCES roles(role_id),
-                FOREIGN KEY (app_id) REFERENCES applications(app_id),
+                FOREIGN KEY (role_id)
+                    REFERENCES roles(role_id),
+
+                FOREIGN KEY (app_id)
+                    REFERENCES applications(app_id),
 
                 UNIQUE(role_id, app_id),
+
                 CHECK (can_access IN (0, 1))
             )
         """)
 
+        # Endpoint device security assessments.
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS endpoint_device_assessments (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+
+                device_id TEXT NOT NULL,
+                device_version INTEGER NOT NULL,
+
+                security_posture_json TEXT NOT NULL,
+
+                device_trust REAL,
+
+                assessment_status TEXT NOT NULL
+                    CHECK (
+                        assessment_status IN (
+                            'available',
+                            'unavailable'
+                        )
+                    ),
+
+                assessment_reason TEXT,
+
+                assessed_at TEXT NOT NULL,
+                expires_at TEXT NOT NULL,
+
+                received_at TEXT NOT NULL,
+
+                UNIQUE(device_id, device_version),
+
+                FOREIGN KEY (device_id)
+                    REFERENCES agent_devices(device_id)
+            )
+        """)
+
+        cursor.execute("""
+            CREATE INDEX IF NOT EXISTS
+            idx_endpoint_assessments_device_version
+            ON endpoint_device_assessments(
+                device_id,
+                device_version DESC
+            )
+        """)
+
         connection.commit()
+
         print("RBAC tables created successfully!")
+
+    except Exception:
+        connection.rollback()
+        raise
 
     finally:
         connection.close()
@@ -425,7 +869,7 @@ def create_rbac_tables():
 
 def seed_initial_roles():
 
-    connection = sqlite3.connect(DATABASE_PATH)
+    connection = get_connection()
 
     try:
         cursor = connection.cursor()
@@ -439,11 +883,15 @@ def seed_initial_roles():
         ]
 
         cursor.executemany("""
-            INSERT OR IGNORE INTO roles (role_name, description)
+            INSERT OR IGNORE INTO roles (
+                role_name,
+                description
+            )
             VALUES (?, ?)
         """, roles)
 
         connection.commit()
+
         print("Initial roles added successfully!")
 
     finally:
@@ -452,7 +900,7 @@ def seed_initial_roles():
 
 def seed_initial_applications():
 
-    connection = sqlite3.connect(DATABASE_PATH)
+    connection = get_connection()
 
     try:
         cursor = connection.cursor()
@@ -461,15 +909,22 @@ def seed_initial_applications():
             ("Source Code Management", "Manage development code"),
             ("Database Management", "Access permitted databases"),
             ("Employee Management", "Manage employee information"),
-            ("Security Analytics Dashboard", "Monitor threats and security events")
+            (
+                "Security Analytics Dashboard",
+                "Monitor threats and security events"
+            )
         ]
 
         cursor.executemany("""
-            INSERT OR IGNORE INTO applications (app_name, description)
+            INSERT OR IGNORE INTO applications (
+                app_name,
+                description
+            )
             VALUES (?, ?)
         """, applications)
 
         connection.commit()
+
         print("Initial applications added successfully!")
 
     finally:
@@ -478,7 +933,7 @@ def seed_initial_applications():
 
 def seed_initial_permissions():
 
-    connection = sqlite3.connect(DATABASE_PATH)
+    connection = get_connection()
 
     try:
         cursor = connection.cursor()
@@ -488,37 +943,41 @@ def seed_initial_permissions():
             ("admin", "Database Management", 1),
             ("admin", "Employee Management", 1),
             ("admin", "Security Analytics Dashboard", 1),
-
             ("security_analyst", "Security Analytics Dashboard", 1),
-
             ("developer", "Source Code Management", 1),
-
             ("employee", "Employee Management", 1)
         ]
 
         for role_name, app_name, can_access in permissions:
 
-            cursor.execute(
-                "SELECT role_id FROM roles WHERE role_name = ?",
-                (role_name,)
-            )
+            cursor.execute("""
+                SELECT role_id
+                FROM roles
+                WHERE role_name = ?
+            """, (role_name,))
+
             role = cursor.fetchone()
 
-            cursor.execute(
-                "SELECT app_id FROM applications WHERE app_name = ?",
-                (app_name,)
-            )
+            cursor.execute("""
+                SELECT app_id
+                FROM applications
+                WHERE app_name = ?
+            """, (app_name,))
+
             application = cursor.fetchone()
 
             if role and application:
+
                 cursor.execute("""
-                    INSERT OR IGNORE INTO role_permissions
-                    (role_id, app_id, can_access)
+                    INSERT OR IGNORE INTO role_permissions (
+                        role_id,
+                        app_id,
+                        can_access
+                    )
                     VALUES (?, ?, ?)
                 """, (role[0], application[0], can_access))
 
         connection.commit()
-        print("Initial permissions added successfully!")
 
     finally:
         connection.close()
@@ -526,7 +985,7 @@ def seed_initial_permissions():
 
 def check_application_permission(role_name, app_name):
 
-    connection = sqlite3.connect(DATABASE_PATH)
+    connection = get_connection()
 
     try:
         cursor = connection.cursor()
@@ -539,23 +998,24 @@ def check_application_permission(role_name, app_name):
             JOIN applications
                 ON role_permissions.app_id = applications.app_id
             WHERE roles.role_name = ?
-            AND applications.app_name = ?
+              AND applications.app_name = ?
         """, (role_name, app_name))
 
         result = cursor.fetchone()
 
-        if result is None:
-            return False
-
-        return result[0] == 1
+        return result is not None and result[0] == 1
 
     finally:
         connection.close()
 
 
-# settings table
+# =========================================================
+# SETTINGS
+# =========================================================
+
 def create_settings_table():
-    connection = sqlite3.connect(DATABASE_PATH)
+
+    connection = get_connection()
 
     try:
         cursor = connection.cursor()
@@ -574,41 +1034,1173 @@ def create_settings_table():
         connection.close()
 
 
+def get_system_settings():
 
+    connection = get_connection(row_factory=True)
+
+    try:
+        cursor = connection.cursor()
+
+        cursor.execute("""
+            SELECT setting_key, setting_value
+            FROM system_settings
+        """)
+
+        rows = cursor.fetchall()
+
+        return {
+            row["setting_key"]: json.loads(row["setting_value"])
+            for row in rows
+        }
+
+    finally:
+        connection.close()
+
+
+def update_system_settings(settings):
+
+    connection = get_connection()
+
+    try:
+        cursor = connection.cursor()
+
+        for key, value in settings.items():
+
+            cursor.execute("""
+                INSERT INTO system_settings (
+                    setting_key,
+                    setting_value,
+                    updated_at
+                )
+                VALUES (?, ?, CURRENT_TIMESTAMP)
+
+                ON CONFLICT(setting_key)
+                DO UPDATE SET
+                    setting_value = excluded.setting_value,
+                    updated_at = CURRENT_TIMESTAMP
+            """, (key, json.dumps(value)))
+
+        connection.commit()
+
+        return True
+
+    except Exception:
+        connection.rollback()
+        raise
+
+    finally:
+        connection.close()
+
+
+# =========================================================
+# ROLE AND APPLICATION MANAGEMENT
+# =========================================================
+
+def get_all_roles():
+
+    connection = get_connection(row_factory=True)
+
+    try:
+        cursor = connection.cursor()
+
+        cursor.execute("""
+            SELECT role_id, role_name, description
+            FROM roles
+            ORDER BY role_id
+        """)
+
+        return [
+            dict(role)
+            for role in cursor.fetchall()
+        ]
+
+    finally:
+        connection.close()
+
+
+def get_all_users():
+
+    connection = get_connection(row_factory=True)
+
+    try:
+        cursor = connection.cursor()
+
+        cursor.execute("""
+            SELECT id, username, role, created_at
+            FROM users
+            ORDER BY id
+        """)
+
+        return [
+            dict(user)
+            for user in cursor.fetchall()
+        ]
+
+    finally:
+        connection.close()
+
+
+def update_user_role(username, role_name):
+
+    connection = get_connection()
+
+    try:
+        cursor = connection.cursor()
+
+        cursor.execute("""
+            SELECT role_id
+            FROM roles
+            WHERE role_name = ?
+        """, (role_name,))
+
+        if cursor.fetchone() is None:
+            return "role_not_found"
+
+        cursor.execute("""
+            SELECT role
+            FROM users
+            WHERE username = ?
+        """, (username,))
+
+        user = cursor.fetchone()
+
+        if user is None:
+            return "user_not_found"
+
+        current_role = user[0]
+
+        if current_role == "admin" and role_name != "admin":
+
+            cursor.execute("""
+                SELECT COUNT(*)
+                FROM users
+                WHERE role = 'admin'
+            """)
+
+            admin_count = cursor.fetchone()[0]
+
+            if admin_count <= 1:
+                return "last_admin"
+
+        cursor.execute("""
+            UPDATE users
+            SET role = ?
+            WHERE username = ?
+        """, (role_name, username))
+
+        connection.commit()
+
+        return "success"
+
+    finally:
+        connection.close()
+
+
+def create_role(role_name, description):
+
+    connection = get_connection()
+
+    try:
+        cursor = connection.cursor()
+
+        cursor.execute("""
+            INSERT INTO roles (
+                role_name,
+                description
+            )
+            VALUES (?, ?)
+        """, (role_name, description))
+
+        connection.commit()
+
+        return True
+
+    except sqlite3.IntegrityError:
+        return False
+
+    finally:
+        connection.close()
+
+
+def grant_permission(role_name, app_name):
+
+    connection = get_connection()
+
+    try:
+        cursor = connection.cursor()
+
+        cursor.execute("""
+            SELECT role_id
+            FROM roles
+            WHERE role_name = ?
+        """, (role_name,))
+
+        role = cursor.fetchone()
+
+        cursor.execute("""
+            SELECT app_id
+            FROM applications
+            WHERE app_name = ?
+        """, (app_name,))
+
+        app = cursor.fetchone()
+
+        if role is None or app is None:
+            return False
+
+        cursor.execute("""
+            INSERT INTO role_permissions (
+                role_id,
+                app_id,
+                can_access
+            )
+            VALUES (?, ?, 1)
+
+            ON CONFLICT(role_id, app_id)
+            DO UPDATE SET can_access = 1
+        """, (role[0], app[0]))
+
+        connection.commit()
+
+        return True
+
+    finally:
+        connection.close()
+
+
+def revoke_permission(role_name, app_name):
+
+    connection = get_connection()
+
+    try:
+        cursor = connection.cursor()
+
+        cursor.execute("""
+            SELECT role_id
+            FROM roles
+            WHERE role_name = ?
+        """, (role_name,))
+
+        role = cursor.fetchone()
+
+        cursor.execute("""
+            SELECT app_id
+            FROM applications
+            WHERE app_name = ?
+        """, (app_name,))
+
+        app = cursor.fetchone()
+
+        if role is None or app is None:
+            return False
+
+        cursor.execute("""
+            UPDATE role_permissions
+            SET can_access = 0
+            WHERE role_id = ?
+              AND app_id = ?
+        """, (role[0], app[0]))
+
+        connection.commit()
+
+        return cursor.rowcount > 0
+
+    finally:
+        connection.close()
+
+
+def get_all_applications():
+
+    connection = get_connection(row_factory=True)
+
+    try:
+        cursor = connection.cursor()
+
+        cursor.execute("""
+            SELECT app_id, app_name, description
+            FROM applications
+            ORDER BY app_id
+        """)
+
+        return [
+            dict(app)
+            for app in cursor.fetchall()
+        ]
+
+    finally:
+        connection.close()
+
+
+def create_application(app_name, description):
+
+    connection = get_connection()
+
+    try:
+        cursor = connection.cursor()
+
+        cursor.execute("""
+            INSERT INTO applications (
+                app_name,
+                description
+            )
+            VALUES (?, ?)
+        """, (app_name, description))
+
+        connection.commit()
+
+        return True
+
+    except sqlite3.IntegrityError:
+        return False
+
+    finally:
+        connection.close()
+
+
+def get_role_permissions(role_name):
+
+    connection = get_connection(row_factory=True)
+
+    try:
+        cursor = connection.cursor()
+
+        cursor.execute("""
+            SELECT
+                r.role_name,
+                a.app_name,
+                rp.can_access
+            FROM roles r
+            LEFT JOIN role_permissions rp
+                ON r.role_id = rp.role_id
+            LEFT JOIN applications a
+                ON rp.app_id = a.app_id
+            WHERE r.role_name = ?
+        """, (role_name,))
+
+        permissions = cursor.fetchall()
+
+        if not permissions:
+            return None
+
+        return [
+            dict(permission)
+            for permission in permissions
+        ]
+
+    finally:
+        connection.close()
+
+
+def rename_user(old_username, new_username):
+
+    connection = get_connection()
+
+    try:
+        cursor = connection.cursor()
+
+        cursor.execute("""
+            UPDATE users
+            SET username = ?
+            WHERE username = ?
+        """, (new_username, old_username))
+
+        connection.commit()
+
+        return cursor.rowcount > 0
+
+    except sqlite3.IntegrityError:
+        return False
+
+    finally:
+        connection.close()
+
+# =========================================================
+# USER ACCESS CONTEXT FUNCTIONS
+# =========================================================
+
+def get_user_access_context(username, context_key):
+
+    connection = get_connection(row_factory=True)
+
+    try:
+        cursor = connection.cursor()
+
+        cursor.execute("""
+            SELECT *
+            FROM user_access_contexts
+            WHERE username = ?
+              AND context_key = ?
+        """, (username, context_key))
+
+        result = cursor.fetchone()
+
+        return dict(result) if result else None
+
+    finally:
+        connection.close()
+
+
+def get_user_access_contexts(username):
+
+    connection = get_connection(row_factory=True)
+
+    try:
+        cursor = connection.cursor()
+
+        cursor.execute("""
+            SELECT *
+            FROM user_access_contexts
+            WHERE username = ?
+            ORDER BY updated_at DESC
+        """, (username,))
+
+        return [
+            dict(row)
+            for row in cursor.fetchall()
+        ]
+
+    finally:
+        connection.close()
+
+
+def save_user_access_context(
+    username,
+    context_key,
+    browser,
+    platform,
+    user_agent,
+    language,
+    ip_address=None,
+    ml_risk=None,
+    assessed_at=None,
+    expires_at=None
+):
+
+    if not username or not context_key:
+        raise ValueError(
+            "Username and context key are required."
+        )
+
+    if (
+        ml_risk is not None
+        and (
+            isinstance(ml_risk, bool)
+            or not isinstance(ml_risk, (int, float))
+            or not 0 <= ml_risk <= 100
+        )
+    ):
+        raise ValueError("Invalid ML risk value.")
+
+    now = get_current_timestamp()
+
+    connection = get_connection()
+
+    try:
+        cursor = connection.cursor()
+
+        cursor.execute("""
+            INSERT INTO user_access_contexts (
+                username,
+                context_key,
+                browser,
+                platform,
+                user_agent,
+                language,
+                last_ip_address,
+                ml_risk,
+                assessed_at,
+                expires_at,
+                created_at,
+                updated_at
+            )
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+
+            ON CONFLICT(username, context_key)
+            DO UPDATE SET
+
+                browser = excluded.browser,
+                platform = excluded.platform,
+                user_agent = excluded.user_agent,
+                language = excluded.language,
+
+                previous_ip_address = CASE
+                    WHEN user_access_contexts.last_ip_address
+                         IS NOT excluded.last_ip_address
+                    THEN user_access_contexts.last_ip_address
+                    ELSE user_access_contexts.previous_ip_address
+                END,
+
+                last_ip_changed_at = CASE
+                    WHEN user_access_contexts.last_ip_address
+                         IS NOT excluded.last_ip_address
+                    THEN excluded.updated_at
+                    ELSE user_access_contexts.last_ip_changed_at
+                END,
+
+                last_ip_address = excluded.last_ip_address,
+
+                ml_risk = excluded.ml_risk,
+                assessed_at = excluded.assessed_at,
+                expires_at = excluded.expires_at,
+
+                updated_at = excluded.updated_at
+
+        """, (
+            username,
+            context_key,
+            browser,
+            platform,
+            user_agent,
+            language,
+            ip_address,
+            ml_risk,
+            assessed_at,
+            expires_at,
+            now,
+            now
+        ))
+
+        connection.commit()
+
+        return True
+
+    except Exception:
+        connection.rollback()
+        raise
+
+    finally:
+        connection.close()
+
+
+def update_user_access_context_ip(
+    username,
+    context_key,
+    ip_address
+):
+
+    now = get_current_timestamp()
+
+    connection = get_connection()
+
+    try:
+        cursor = connection.cursor()
+
+        cursor.execute("""
+            UPDATE user_access_contexts
+
+            SET
+                previous_ip_address = CASE
+                    WHEN last_ip_address IS NOT ?
+                    THEN last_ip_address
+                    ELSE previous_ip_address
+                END,
+
+                last_ip_changed_at = CASE
+                    WHEN last_ip_address IS NOT ?
+                    THEN ?
+                    ELSE last_ip_changed_at
+                END,
+
+                last_ip_address = ?,
+                updated_at = ?
+
+            WHERE username = ?
+              AND context_key = ?
+        """, (
+            ip_address,
+            ip_address,
+            now,
+            ip_address,
+            now,
+            username,
+            context_key
+        ))
+
+        connection.commit()
+
+        return cursor.rowcount > 0
+
+    except Exception:
+        connection.rollback()
+        raise
+
+    finally:
+        connection.close()
+
+
+def delete_user_access_context(username, context_key):
+
+    connection = get_connection()
+
+    try:
+        cursor = connection.cursor()
+
+        cursor.execute("""
+            DELETE FROM user_access_contexts
+            WHERE username = ?
+              AND context_key = ?
+        """, (username, context_key))
+
+        connection.commit()
+
+        return cursor.rowcount > 0
+
+    except Exception:
+        connection.rollback()
+        raise
+
+    finally:
+        connection.close()
+        
+# =========================================================
+# USER-DEVICE ASSOCIATION
+# =========================================================
+
+def is_device_associated_with_user(username, device_id):
+
+    connection = get_connection()
+
+    try:
+        cursor = connection.cursor()
+
+        cursor.execute("""
+            SELECT 1
+            FROM device_user_associations
+            WHERE username = ?
+              AND device_id = ?
+            LIMIT 1
+        """, (username, device_id))
+
+        return cursor.fetchone() is not None
+
+    finally:
+        connection.close()
+        
+
+def get_active_agent_for_user(username: str):
+    """
+    Return the most recently connected active agent
+    associated with the specified user.
+    """
+
+    connection = get_connection(row_factory=True)
+
+    try:
+        agent = connection.execute(
+            """
+            SELECT
+                ad.device_id,
+                ad.is_active,
+                ad.last_connected_at
+            FROM device_user_associations AS dua
+            INNER JOIN agent_devices AS ad
+                ON dua.device_id = ad.device_id
+            WHERE
+                dua.username = ?
+                AND ad.is_active = 1
+            ORDER BY
+                CASE
+                    WHEN ad.last_connected_at IS NULL THEN 1
+                    ELSE 0
+                END,
+                ad.last_connected_at DESC
+            LIMIT 1
+            """,
+            (username,)
+        ).fetchone()
+
+        return dict(agent) if agent else None
+
+    finally:
+        connection.close()
+
+
+
+def associate_device_with_user(
+    username,
+    device_id,
+    associated_by
+):
+
+    connection = get_connection()
+
+    try:
+        cursor = connection.cursor()
+
+        cursor.execute("""
+            SELECT role
+            FROM users
+            WHERE username = ?
+        """, (associated_by,))
+
+        admin = cursor.fetchone()
+
+        if not admin or admin[0] != "admin":
+            raise PermissionError(
+                "Only an administrator can associate devices."
+            )
+
+        cursor.execute("""
+            SELECT 1
+            FROM users
+            WHERE username = ?
+        """, (username,))
+
+        if cursor.fetchone() is None:
+            raise ValueError("User does not exist.")
+
+        cursor.execute("""
+            SELECT 1
+            FROM agent_devices
+            WHERE device_id = ?
+              AND is_active = 1
+        """, (device_id,))
+
+        if cursor.fetchone() is None:
+            raise ValueError(
+                "Device is not registered or is inactive."
+            )
+
+        cursor.execute("""
+            INSERT INTO device_user_associations (
+                username,
+                device_id,
+                associated_by,
+                associated_at
+            )
+            VALUES (?, ?, ?, ?)
+        """, (
+            username,
+            device_id,
+            associated_by,
+            get_current_timestamp()
+        ))
+
+        connection.commit()
+
+        return True
+
+    except sqlite3.IntegrityError:
+        connection.rollback()
+
+        raise ValueError(
+            "This device is already associated with this user."
+        )
+
+    except Exception:
+        connection.rollback()
+        raise
+
+    finally:
+        connection.close()
+
+
+# =========================================================
+# LOGIN HISTORY FUNCTIONS
+# =========================================================
+
+def record_login_attempt_history(
+    username,
+    success,
+    ip_address=None,
+    failure_reason=None
+):
+
+    connection = get_connection()
+
+    try:
+        cursor = connection.cursor()
+
+        cursor.execute("""
+            INSERT INTO login_attempt_history (
+                username,
+                success,
+                ip_address,
+                failure_reason,
+                created_at
+            )
+            VALUES (?, ?, ?, ?, ?)
+        """, (
+            username,
+            1 if success else 0,
+            ip_address,
+            failure_reason,
+            get_current_timestamp()
+        ))
+
+        connection.commit()
+
+    except Exception:
+        connection.rollback()
+        raise
+
+    finally:
+        connection.close()
+
+
+def get_login_attempt_history_stats(username):
+
+    connection = get_connection(row_factory=True)
+
+    try:
+        cursor = connection.cursor()
+
+        cursor.execute("""
+            SELECT
+                COUNT(*) AS total_attempts,
+
+                SUM(CASE WHEN success = 0
+                    THEN 1 ELSE 0 END) AS total_failed_attempts,
+
+                SUM(CASE WHEN success = 1
+                    THEN 1 ELSE 0 END) AS total_successful_attempts,
+
+                SUM(CASE
+                    WHEN success = 0
+                    AND datetime(created_at) >=
+                        datetime('now', '-24 hours')
+                    THEN 1 ELSE 0
+                END) AS failed_attempts_24h,
+
+                SUM(CASE
+                    WHEN success = 1
+                    AND datetime(created_at) >=
+                        datetime('now', '-24 hours')
+                    THEN 1 ELSE 0
+                END) AS successful_attempts_24h,
+
+                MAX(created_at) AS last_attempt_at
+
+            FROM login_attempt_history
+            WHERE username = ?
+        """, (username,))
+
+        result = cursor.fetchone()
+
+        return {
+            "total_attempts": result["total_attempts"] or 0,
+            "total_failed_attempts":
+                result["total_failed_attempts"] or 0,
+            "total_successful_attempts":
+                result["total_successful_attempts"] or 0,
+            "failed_attempts_24h":
+                result["failed_attempts_24h"] or 0,
+            "successful_attempts_24h":
+                result["successful_attempts_24h"] or 0,
+            "last_attempt_at": result["last_attempt_at"]
+        }
+
+    finally:
+        connection.close()
+
+
+def get_user_failed_login_history(username):
+
+    connection = get_connection(row_factory=True)
+
+    try:
+        cursor = connection.cursor()
+
+        cursor.execute("""
+            SELECT
+                created_at,
+                COUNT(*) AS failed_attempts
+            FROM login_attempt_history
+            WHERE username = ?
+              AND success = 0
+              AND datetime(created_at) >=
+                  datetime('now', '-7 days')
+            GROUP BY created_at
+            ORDER BY created_at DESC
+        """, (username,))
+
+        return [
+            dict(row)
+            for row in cursor.fetchall()
+        ]
+
+    finally:
+        connection.close()
+
+
+# =========================================================
+# ENDPOINT AGENT AUTHENTICATION
+# =========================================================
+
+def register_agent_device(device_id, token_hash):
+
+    connection = get_connection()
+
+    try:
+        cursor = connection.cursor()
+
+        cursor.execute("""
+            INSERT INTO agent_devices (
+                device_id,
+                token_hash,
+                created_at
+            )
+            VALUES (?, ?, ?)
+        """, (
+            device_id,
+            token_hash,
+            get_current_timestamp()
+        ))
+
+        connection.commit()
+
+        return True
+
+    except sqlite3.IntegrityError:
+        return False
+
+    finally:
+        connection.close()
+
+
+def get_agent_device(device_id):
+
+    connection = get_connection(row_factory=True)
+
+    try:
+        cursor = connection.cursor()
+
+        cursor.execute("""
+            SELECT *
+            FROM agent_devices
+            WHERE device_id = ?
+        """, (device_id,))
+
+        result = cursor.fetchone()
+
+        return dict(result) if result else None
+
+    finally:
+        connection.close()
+
+
+def update_agent_last_connected(device_id):
+
+    connection = get_connection()
+
+    try:
+        cursor = connection.cursor()
+
+        cursor.execute("""
+            UPDATE agent_devices
+            SET last_connected_at = ?
+            WHERE device_id = ?
+        """, (
+            get_current_timestamp(),
+            device_id
+        ))
+
+        connection.commit()
+
+        return cursor.rowcount > 0
+
+    finally:
+        connection.close()
+
+
+# =========================================================
+# ENDPOINT DEVICE ASSESSMENT FUNCTIONS
+# =========================================================
+
+def save_endpoint_device_assessment(
+    device_id,
+    device_version,
+    security_posture,
+    device_trust,
+    assessment_status,
+    assessment_reason,
+    assessed_at,
+    expires_at
+):
+
+    if not isinstance(device_id, str) or not device_id.strip():
+        raise ValueError("Invalid device ID.")
+
+    if (
+        isinstance(device_version, bool)
+        or not isinstance(device_version, int)
+        or device_version < 1
+    ):
+        raise ValueError("Invalid device version.")
+
+    if not isinstance(security_posture, dict):
+        raise ValueError("Invalid security posture.")
+
+    if assessment_status not in ("available", "unavailable"):
+        raise ValueError("Invalid assessment status.")
+
+    if assessment_status == "available":
+
+        if (
+            isinstance(device_trust, bool)
+            or not isinstance(device_trust, (int, float))
+            or not 0 <= device_trust <= 100
+        ):
+            raise ValueError("Invalid device trust score.")
+
+    elif device_trust is not None:
+
+        raise ValueError(
+            "Unavailable assessments cannot have a trust score."
+        )
+
+    if not isinstance(assessed_at, str) or not isinstance(expires_at, str):
+        raise ValueError("Assessment timestamps must be strings.")
+
+    connection = get_connection()
+
+    try:
+        cursor = connection.cursor()
+
+        cursor.execute("""
+            INSERT INTO endpoint_device_assessments (
+                device_id,
+                device_version,
+                security_posture_json,
+                device_trust,
+                assessment_status,
+                assessment_reason,
+                assessed_at,
+                expires_at,
+                received_at
+            )
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+        """, (
+            device_id,
+            device_version,
+            json.dumps(security_posture),
+            device_trust,
+            assessment_status,
+            assessment_reason,
+            assessed_at,
+            expires_at,
+            get_current_timestamp()
+        ))
+
+        connection.commit()
+
+        return True
+
+    except sqlite3.IntegrityError:
+        connection.rollback()
+        return False
+
+    except Exception:
+        connection.rollback()
+        raise
+
+    finally:
+        connection.close()
+
+
+def get_endpoint_device_assessment(
+    device_id,
+    device_version,
+    now=None
+):
+
+    if not isinstance(device_id, str) or not device_id.strip():
+        raise ValueError("Invalid device ID.")
+
+    if (
+        isinstance(device_version, bool)
+        or not isinstance(device_version, int)
+        or device_version < 1
+    ):
+        raise ValueError("Invalid device version.")
+
+    if now is None:
+        now = datetime.now(timezone.utc)
+
+    if not isinstance(now, datetime):
+        raise ValueError("Invalid current timestamp.")
+
+    if now.tzinfo is None or now.utcoffset() is None:
+        raise ValueError(
+            "Current timestamp must include a timezone."
+        )
+
+    connection = get_connection(row_factory=True)
+
+    try:
+        cursor = connection.cursor()
+
+        cursor.execute("""
+            SELECT *
+            FROM endpoint_device_assessments
+            WHERE device_id = ?
+              AND device_version = ?
+              AND datetime(expires_at) > datetime(?)
+            LIMIT 1
+        """, (
+            device_id,
+            device_version,
+            now.astimezone(timezone.utc).isoformat()
+        ))
+
+        result = cursor.fetchone()
+
+        if result is None:
+            return None
+
+        assessment = dict(result)
+
+        assessment["security_posture"] = json.loads(
+            assessment.pop("security_posture_json")
+        )
+
+        return assessment
+
+    finally:
+        connection.close()
+
+
+# =========================================================
+# DATABASE TESTING
+# =========================================================
 
 if __name__ == "__main__":
+
     create_database()
     create_users_table()
     create_rbac_tables()
+
     seed_initial_roles()
     seed_initial_applications()
     seed_initial_permissions()
 
-    connection = sqlite3.connect(DATABASE_PATH)
-    cursor = connection.cursor()
+    connection = get_connection()
 
-    cursor.execute("""
-        SELECT
-            roles.role_name,
-            applications.app_name,
-            role_permissions.can_access
-        FROM role_permissions
-        JOIN roles
-            ON role_permissions.role_id = roles.role_id
-        JOIN applications
-            ON role_permissions.app_id = applications.app_id
-    """)
+    try:
+        cursor = connection.cursor()
 
-    permissions = cursor.fetchall()
+        cursor.execute("""
+            SELECT
+                roles.role_name,
+                applications.app_name,
+                role_permissions.can_access
+            FROM role_permissions
+            JOIN roles
+                ON role_permissions.role_id = roles.role_id
+            JOIN applications
+                ON role_permissions.app_id = applications.app_id
+        """)
 
-    print("Stored permissions:")
+        permissions = cursor.fetchall()
 
-    for permission in permissions:
-        print(permission)
+        print("Stored permissions:")
 
-    connection.close()
+        for permission in permissions:
+            print(permission)
 
-    # Test permission checking
+    finally:
+        connection.close()
+
     print("\nPermission Testing:")
 
     print(
@@ -634,432 +2226,3 @@ if __name__ == "__main__":
             "Security Analytics Dashboard"
         )
     )
-
-def get_all_roles():
-
-    connection = sqlite3.connect(DATABASE_PATH)
-    connection.row_factory = sqlite3.Row
-
-    try:
-        cursor = connection.cursor()
-
-        cursor.execute("""
-            SELECT role_id, role_name, description
-            FROM roles
-            ORDER BY role_id
-        """)
-
-        roles = cursor.fetchall()
-
-        return [dict(role) for role in roles]
-
-    finally:
-        connection.close()
-
-
-def get_all_users():
-
-    connection = sqlite3.connect(DATABASE_PATH)
-    connection.row_factory = sqlite3.Row
-
-    try:
-        cursor = connection.cursor()
-
-        cursor.execute("""
-            SELECT id, username, role, created_at
-            FROM users
-            ORDER BY id
-        """)
-
-        users = cursor.fetchall()
-
-        return [dict(user) for user in users]
-
-    finally:
-        connection.close()
-
-
-def update_user_role(username, role_name):
-
-    connection = sqlite3.connect(DATABASE_PATH)
-
-    try:
-        cursor = connection.cursor()
-
-        # Check whether the requested role exists
-        cursor.execute("""
-            SELECT role_id FROM roles
-            WHERE role_name = ?
-        """, (role_name,))
-
-        if cursor.fetchone() is None:
-            return "role_not_found"
-
-        # Check whether the user exists
-        cursor.execute("""
-            SELECT role FROM users
-            WHERE username = ?
-        """, (username,))
-
-        user = cursor.fetchone()
-
-        if user is None:
-            return "user_not_found"
-
-        current_role = user[0]
-
-        # Prevent demoting the last admin
-        if current_role == "admin" and role_name != "admin":
-
-            cursor.execute("""
-                SELECT COUNT(*) FROM users
-                WHERE role = 'admin'
-            """)
-
-            admin_count = cursor.fetchone()[0]
-
-            if admin_count <= 1:
-                return "last_admin"
-
-        # Update the role
-        cursor.execute("""
-            UPDATE users
-            SET role = ?
-            WHERE username = ?
-        """, (role_name, username))
-
-        connection.commit()
-        return "success"
-
-    finally:
-        connection.close()
-
-
-def create_role(role_name, description):
-
-    connection = sqlite3.connect(DATABASE_PATH)
-
-    try:
-        cursor = connection.cursor()
-
-        cursor.execute(
-            "INSERT INTO roles (role_name, description) VALUES (?, ?)",
-            (role_name, description)
-        )
-
-        connection.commit()
-        return True
-
-    except sqlite3.IntegrityError:
-        return False
-
-    finally:
-        connection.close()
-
-
-def grant_permission(role_name, app_name):
-
-    connection = sqlite3.connect(DATABASE_PATH)
-
-    try:
-        cursor = connection.cursor()
-
-        cursor.execute("""
-            SELECT role_id FROM roles
-            WHERE role_name = ?
-        """, (role_name,))
-
-        role = cursor.fetchone()
-
-        cursor.execute("""
-            SELECT app_id FROM applications
-            WHERE app_name = ?
-        """, (app_name,))
-
-        app = cursor.fetchone()
-
-        if role is None or app is None:
-            return False
-
-        cursor.execute("""
-            INSERT INTO role_permissions
-            (role_id, app_id, can_access)
-            VALUES (?, ?, 1)
-            ON CONFLICT(role_id, app_id)
-            DO UPDATE SET can_access = 1
-        """, (role[0], app[0]))
-
-        connection.commit()
-        return True
-
-    finally:
-        connection.close()
-
-
-def revoke_permission(role_name, app_name):
-
-    connection = sqlite3.connect(DATABASE_PATH)
-
-    try:
-        cursor = connection.cursor()
-
-        cursor.execute("""
-            SELECT role_id FROM roles
-            WHERE role_name = ?
-        """, (role_name,))
-
-        role = cursor.fetchone()
-
-        cursor.execute("""
-            SELECT app_id FROM applications
-            WHERE app_name = ?
-        """, (app_name,))
-
-        app = cursor.fetchone()
-
-        if role is None or app is None:
-            return False
-
-        cursor.execute("""
-            UPDATE role_permissions
-            SET can_access = 0
-            WHERE role_id = ? AND app_id = ?
-        """, (role[0], app[0]))
-
-        connection.commit()
-
-        return cursor.rowcount > 0
-
-    finally:
-        connection.close()
-
-
-def get_all_applications():
-
-    connection = sqlite3.connect(DATABASE_PATH)
-    connection.row_factory = sqlite3.Row
-
-    try:
-        cursor = connection.cursor()
-
-        cursor.execute("""
-            SELECT app_id, app_name, description
-            FROM applications
-            ORDER BY app_id
-        """)
-
-        applications = cursor.fetchall()
-
-        return [dict(app) for app in applications]
-
-    finally:
-        connection.close()
-
-
-def create_application(app_name, description):
-
-    connection = sqlite3.connect(DATABASE_PATH)
-
-    try:
-        cursor = connection.cursor()
-
-        cursor.execute(
-            """
-            INSERT INTO applications (app_name, description)
-            VALUES (?, ?)
-            """,
-            (app_name, description)
-        )
-
-        connection.commit()
-        return True
-
-    except sqlite3.IntegrityError:
-        return False
-
-    finally:
-        connection.close()
-
-
-def get_role_permissions(role_name):
-
-    connection = sqlite3.connect(DATABASE_PATH)
-    connection.row_factory = sqlite3.Row
-
-    try:
-        cursor = connection.cursor()
-
-        cursor.execute("""
-            SELECT
-                r.role_name,
-                a.app_name,
-                rp.can_access
-            FROM roles r
-            LEFT JOIN role_permissions rp
-                ON r.role_id = rp.role_id
-            LEFT JOIN applications a
-                ON rp.app_id = a.app_id
-            WHERE r.role_name = ?
-        """, (role_name,))
-
-        permissions = cursor.fetchall()
-
-        if not permissions:
-            return None
-
-        return [dict(permission) for permission in permissions]
-
-    finally:
-        connection.close()
-
-
-def rename_user(old_username, new_username):
-
-    connection = sqlite3.connect(DATABASE_PATH)
-
-    try:
-        cursor = connection.cursor()
-
-        cursor.execute("""
-            UPDATE users
-            SET username = ?
-            WHERE username = ?
-        """, (new_username, old_username))
-
-        connection.commit()
-
-        return cursor.rowcount > 0
-
-    except sqlite3.IntegrityError:
-        return False
-
-    finally:
-        connection.close()
-        
-        
-# settings function
-def get_system_settings():
-    connection = sqlite3.connect(DATABASE_PATH)
-    connection.row_factory = sqlite3.Row
-
-    try:
-        cursor = connection.cursor()
-
-        cursor.execute("""
-            SELECT setting_key, setting_value
-            FROM system_settings
-        """)
-
-        rows = cursor.fetchall()
-
-        return {
-            row["setting_key"]: json.loads(row["setting_value"])
-            for row in rows
-        }
-
-    finally:
-        connection.close()
-
-
-def update_system_settings(settings):
-    connection = sqlite3.connect(DATABASE_PATH)
-
-    try:
-        cursor = connection.cursor()
-
-        for key, value in settings.items():
-            cursor.execute("""
-                INSERT INTO system_settings (
-                    setting_key,
-                    setting_value,
-                    updated_at
-                )
-                VALUES (?, ?, CURRENT_TIMESTAMP)
-
-                ON CONFLICT(setting_key)
-                DO UPDATE SET
-                    setting_value = excluded.setting_value,
-                    updated_at = CURRENT_TIMESTAMP
-            """, (key, json.dumps(value)))
-
-        connection.commit()
-        return True
-
-    except Exception:
-        connection.rollback()
-        raise
-
-    finally:
-        connection.close()
-
-
-
-
-
-def save_network_flow_log(
-    src_ip,
-    dst_ip,
-    src_port,
-    dst_port,
-    protocol,
-    flow_duration,
-    prediction,
-    attack_probability,
-    ml_risk
-):
-    connection = sqlite3.connect(DATABASE_PATH)
-
-    try:
-        cursor = connection.cursor()
-
-        cursor.execute("""
-            INSERT INTO network_flow_logs (
-                src_ip,
-                dst_ip,
-                src_port,
-                dst_port,
-                protocol,
-                flow_duration,
-                prediction,
-                attack_probability,
-                ml_risk
-            )
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-        """, (
-            src_ip,
-            dst_ip,
-            src_port,
-            dst_port,
-            protocol,
-            flow_duration,
-            prediction,
-            attack_probability,
-            ml_risk
-        ))
-
-        connection.commit()
-
-    finally:
-        connection.close()
-
-
-def get_network_flow_logs():
-
-    connection = sqlite3.connect(DATABASE_PATH)
-    connection.row_factory = sqlite3.Row
-
-    try:
-        cursor = connection.cursor()
-
-        cursor.execute("""
-            SELECT *
-            FROM network_flow_logs
-            ORDER BY id DESC
-        """)
-
-        logs = cursor.fetchall()
-
-        return [dict(log) for log in logs]
-
-    finally:
-        connection.close()

@@ -1,25 +1,41 @@
 
-
 import os
+import re
+
+from pathlib import Path
 from datetime import datetime, timedelta, timezone
 
 from dotenv import load_dotenv
 from jose import JWTError, jwt
 from passlib.context import CryptContext
 
-# Load environment variables from backend/.env
-load_dotenv()
+
+# =========================================================
+# ENVIRONMENT CONFIGURATION
+# =========================================================
+
+BACKEND_ROOT = Path(__file__).resolve().parent.parent
+ENV_FILE = BACKEND_ROOT / ".env"
+
+load_dotenv(ENV_FILE, override=False)
 
 SECRET_KEY = os.getenv("SECRET_KEY")
 ALGORITHM = "HS256"
+
 ACCESS_TOKEN_EXPIRE_MINUTES = int(
     os.getenv("ACCESS_TOKEN_EXPIRE_MINUTES", "30")
 )
 
 if not SECRET_KEY:
-    raise RuntimeError("SECRET_KEY is missing from the .env file")
+    raise RuntimeError(
+        f"SECRET_KEY is missing. Check environment file: {ENV_FILE}"
+    )
 
-# Password hashing
+
+# =========================================================
+# PASSWORD HASHING
+# =========================================================
+
 pwd_context = CryptContext(
     schemes=["bcrypt"],
     deprecated="auto"
@@ -37,12 +53,19 @@ def verify_password(
     return pwd_context.verify(plain_password, hashed_password)
 
 
-import re
+# =========================================================
+# PASSWORD VALIDATION
+# =========================================================
 
-
-def validate_password(password: str, min_length: int, require_strong: bool):
+def validate_password(
+    password: str,
+    min_length: int,
+    require_strong: bool
+):
     if len(password) < min_length:
-        return False, f"Password must contain at least {min_length} characters."
+        return False, (
+            f"Password must contain at least {min_length} characters."
+        )
 
     if require_strong:
         requirements = [
@@ -67,7 +90,11 @@ def validate_password(password: str, min_length: int, require_strong: bool):
 
     return True, "Password meets the security requirements."
 
-# Create JWT access token
+
+# =========================================================
+# JWT ACCESS TOKEN
+# =========================================================
+
 def create_access_token(
     username: str,
     role: str,
@@ -91,9 +118,17 @@ def create_access_token(
         "exp": expire
     }
 
-    return jwt.encode(payload, SECRET_KEY, algorithm=ALGORITHM)
+    return jwt.encode(
+        payload,
+        SECRET_KEY,
+        algorithm=ALGORITHM
+    )
 
-# Decode and verify JWT access token
+
+# =========================================================
+# JWT TOKEN VERIFICATION
+# =========================================================
+
 def decode_access_token(token: str) -> dict | None:
     try:
         return jwt.decode(
