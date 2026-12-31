@@ -1,4 +1,3 @@
-
 import { createBrowserRouter } from "react-router-dom";
 
 import { Landing, Profile } from "../pages/common";
@@ -12,7 +11,12 @@ import {
 
 import MainLayout from "../layouts/MainLayout";
 
-import Login from "../pages/auth/Login";
+import {
+  Login,
+  ActivateAccount,
+  ResetPassword,
+  ForgotPassword,
+} from "../pages/auth";
 
 import {
   AdminOverview,
@@ -32,13 +36,12 @@ import {
   MLAnalytics,
   AnalystLogs,
   AnalystReviews,
-  AnalystReports
+  AnalystReports,
 } from "../pages/analyst";
 
 import {
   DeveloperOverview,
   DeveloperApplications,
-  SourceCodeManagement,
   DeveloperRequestAccess,
   DeveloperAccessHistory,
 } from "../pages/developer";
@@ -49,10 +52,6 @@ import {
   AvailableApplications,
   MyAccessHistory,
 } from "../pages/employee";
-
-import ActivateAccount from "../Pages/auth/ActivateAccount";
-import ResetPassword from "../Pages/auth/ResetPassword";
-import ForgotPassword from "../Pages/auth/ForgotPassword";
 
 const router = createBrowserRouter([
   {
@@ -176,10 +175,6 @@ const router = createBrowserRouter([
               {
                 path: "/developer/applications",
                 element: <DeveloperApplications />,
-              },
-              {
-                path: "/developer/source-code",
-                element: <SourceCodeManagement />,
               },
               {
                 path: "/developer/request-access",

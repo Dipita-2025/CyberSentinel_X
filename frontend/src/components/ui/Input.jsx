@@ -50,7 +50,7 @@ const Input = forwardRef(
             w-full min-w-0 rounded-lg border
             bg-sidebar px-3 py-2
             text-sm text-primary-text
-            placeholder:text-muted
+            placeholder:text-muted placeholder:text-sm
             outline-none transition-colors duration-200
             focus:border-accent
             disabled:cursor-not-allowed disabled:opacity-60

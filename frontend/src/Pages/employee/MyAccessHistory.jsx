@@ -1,4 +1,6 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { useDispatch } from "react-redux";
+import { RefreshCw } from "lucide-react";
 
 import { logService } from "../../services";
 
@@ -8,8 +10,8 @@ import {
   AccessLogTable,
 } from "../../features/access-logs/components";
 
-import { useDispatch } from "react-redux";
 import { showNotification } from "../../Store/Slice/notificationSlice";
+import { Button } from "../../components/ui";
 
 const MyAccessHistory = () => {
   const dispatch = useDispatch();
@@ -20,36 +22,38 @@ const MyAccessHistory = () => {
   const [search, setSearch] = useState("");
   const [decision, setDecision] = useState("ALL");
 
-  useEffect(() => {
-    const fetchAccessHistory = async () => {
-      try {
-        setLoading(true);
+  const fetchAccessHistory = useCallback(async () => {
+    try {
+      setLoading(true);
 
-        const data = await logService.getMyAccessHistory();
+      const data = await logService.getMyAccessHistory();
 
-        setLogs(data.logs || []);
-      } catch (error) {
-        dispatch(
-          showNotification({
-            message:
-              error.response?.data?.detail ||
-              "Failed to load your access history.",
-            type: "error",
-          }),
-        );
-      } finally {
-        setLoading(false);
-      }
-    };
-
-    fetchAccessHistory();
+      setLogs(Array.isArray(data.logs) ? data.logs : []);
+    } catch (error) {
+      dispatch(
+        showNotification({
+          message:
+            error.response?.data?.detail ||
+            "Failed to load your access history.",
+          type: "error",
+        }),
+      );
+    } finally {
+      setLoading(false);
+    }
   }, [dispatch]);
 
+  useEffect(() => {
+    fetchAccessHistory();
+  }, [fetchAccessHistory]);
+
   const filteredLogs = useMemo(() => {
+    const normalizedSearch = search.trim().toLowerCase();
+
     return logs.filter((log) => {
       const matchesSearch = (log.device || "")
         .toLowerCase()
-        .includes(search.toLowerCase());
+        .includes(normalizedSearch);
 
       const matchesDecision = decision === "ALL" || log.decision === decision;
 
@@ -64,13 +68,16 @@ const MyAccessHistory = () => {
 
   return (
     <div className="space-y-6">
-      {/* Page Header */}
-      <div>
-        <h1 className="text-head-page text-primary-text">My Access History</h1>
-
-        <p className="mt-1 text-sm text-muted">
-          Track and review your previous application access attempts.
-        </p>
+      {/* Summary */}
+      <div className="flex flex-wrap items-center justify-end gap-3">
+        <Button
+          variant="primary"
+          onClick={fetchAccessHistory}
+          disabled={loading}
+        >
+          <RefreshCw size={16} className={loading ? "animate-spin" : ""} />
+          Refresh
+        </Button>
       </div>
 
       {/* Statistics */}
@@ -91,7 +98,7 @@ const MyAccessHistory = () => {
         loading={loading}
         showUsername={false}
         title="Your Access Attempts"
-        description="A record of your application access requests and their decisions."
+        description="A record of your application access attempts and their security decisions."
       />
     </div>
   );

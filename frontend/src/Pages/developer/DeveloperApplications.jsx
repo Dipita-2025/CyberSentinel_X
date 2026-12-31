@@ -42,15 +42,7 @@ const DeveloperApplications = () => {
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-head-page text-primary-text">
-          Available Applications
-        </h1>
-
-        <p className="mt-1 text-sm text-muted">
-          Applications accessible to your developer role.
-        </p>
-      </div>
+      
 
       {applications.length === 0 ? (
         <EmptyState

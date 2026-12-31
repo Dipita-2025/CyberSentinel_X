@@ -43,7 +43,7 @@ const Textarea = forwardRef(
           aria-invalid={Boolean(error)}
           aria-describedby={error ? `${name}-error` : undefined}
           className={`
-            w-full resize-y rounded-lg border bg-elevated
+            w-full resize-y rounded-lg border bg-sidebar
             px-4 py-3 text-sm text-primary-text
             placeholder:text-text-muted outline-none transition-colors
             focus:border-accent focus:ring-2 focus:ring-accent/20

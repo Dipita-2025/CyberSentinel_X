@@ -1,146 +1,241 @@
+
 import { useLocation } from "react-router-dom";
 import { useSelector } from "react-redux";
 
 const PAGE_CONFIG = {
+  // =========================================================
+  // ADMIN
+  // =========================================================
+
   "/admin/dashboard": {
-    title: "Overview",
-    subtitle: "Monitor your security platform at a glance.",
+    title: "Administration Overview",
+    subtitle:
+      "Monitor organizational access, security activity and platform operations.",
     section: "Administration",
   },
+
   "/admin/users": {
     title: "User Management",
-    subtitle: "Manage users, accounts and assigned roles.",
+    subtitle:
+      "Manage organizational accounts, user roles and account access.",
     section: "Administration",
   },
+
   "/admin/roles": {
     title: "Role Management",
-    subtitle: "Create and manage application roles.",
+    subtitle:
+      "Define and manage organizational roles and their responsibilities.",
     section: "Administration",
   },
+
   "/admin/applications": {
     title: "Application Management",
-    subtitle: "Register and manage protected applications.",
+    subtitle:
+      "Register, configure and manage applications protected by CyberSentinel.",
     section: "Administration",
   },
+
   "/admin/permissions": {
     title: "Permission Management",
-    subtitle: "Control application access for different roles.",
+    subtitle:
+      "Configure role-based permissions and control access to protected applications.",
     section: "Administration",
   },
+
   "/admin/logs": {
-    title: "Access Logs",
-    subtitle: "Review and monitor application access activity.",
-    section: "Security",
+    title: "System Access Logs",
+    subtitle:
+      "Inspect organizational access attempts, security decisions and audit records.",
+    section: "Security Operations",
   },
+
   "/admin/analytics": {
     title: "Security Analytics",
-    subtitle: "Analyze threats, trust scores and security activity.",
-    section: "Security",
+    subtitle:
+      "Analyze organizational security activity, access risks and trust assessments.",
+    section: "Security Operations",
   },
+
   "/admin/approvals": {
     title: "Approval Management",
-    subtitle: "Review pending access requests.",
+    subtitle:
+      "Review and process pending organizational access and account requests.",
     section: "Administration",
   },
+
   "/admin/settings": {
-    title: "System Settings",
-    subtitle: "Manage your platform configuration.",
+    title: "System Configuration",
+    subtitle:
+      "Configure platform security policies, authentication settings and system behavior.",
     section: "System",
   },
+
+  // =========================================================
+  // SECURITY ANALYST
+  // =========================================================
+
   "/analyst/dashboard": {
-    title: "Overview",
-    subtitle: "Monitor your security operations at a glance.",
-    section: "Security",
+    title: "Security Operations Overview",
+    subtitle:
+      "Monitor security decisions, access activity and organizational threat exposure.",
+    section: "Security Operations",
   },
+
   "/analyst/threats": {
     title: "Threat Monitoring",
-    subtitle: "Monitor access threats, risk levels and security decisions.",
-    section: "Security",
+    subtitle:
+      "Investigate suspicious access attempts, high-risk activity and potential threats.",
+    section: "Security Operations",
   },
+
+  "/analyst/logs": {
+    title: "Access Logs",
+    subtitle:
+      "Examine access evaluation records, security decisions and user activity.",
+    section: "Security Operations",
+  },
+
   "/analyst/analytics": {
-    title: "ML Analytics",
-    subtitle: "Analyze machine learning risk predictions and security trends.",
-    section: "Security",
+    title: "Machine Learning Analytics",
+    subtitle:
+      "Analyze ML risk predictions, attack probabilities and trust assessment trends.",
+    section: "Security Intelligence",
   },
+
+  "/analyst/reviews": {
+    title: "Access Review Queue",
+    subtitle:
+      "Examine access attempts flagged for additional security review.",
+    section: "Security Operations",
+  },
+
+  "/analyst/reports": {
+    title: "Security Reports",
+    subtitle:
+      "Generate comprehensive reports covering access activity, risk assessments and security decisions.",
+    section: "Security Intelligence",
+  },
+
+  // =========================================================
+  // DEVELOPER
+  // =========================================================
+
   "/developer/dashboard": {
-    title: "Overview",
-    subtitle: "Monitor your development workspace.",
-    section: "Developer",
+    title: "Developer Workspace",
+    subtitle:
+      "View your assigned applications, access activity and pending access requests.",
+    section: "Development",
   },
+
   "/developer/applications": {
-    title: "Applications",
-    subtitle: "Explore and manage your registered applications.",
-    section: "Developer",
+    title: "My Applications",
+    subtitle:
+      "Explore organizational applications assigned to your account and review your access permissions.",
+    section: "Development",
   },
-  "/developer/source-code": {
-    title: "Source Code Management",
-    subtitle: "Manage source code and application integrations.",
-    section: "Developer",
-  },
+
   "/developer/request-access": {
-    title: "Request Access",
-    subtitle: "Request permissions for protected resources.",
-    section: "Developer",
+    title: "Access Requests",
+    subtitle:
+      "Request additional access to organizational applications and track your request status.",
+    section: "Access Management",
   },
+
   "/developer/history": {
-    title: "Access History",
-    subtitle: "Review your previous access requests and decisions.",
-    section: "Developer",
+    title: "My Access History",
+    subtitle:
+      "Review your previous access attempts, trust assessments and security decisions.",
+    section: "Access Management",
   },
+
+  // =========================================================
+  // EMPLOYEE
+  // =========================================================
+
   "/employee/dashboard": {
-    title: "Overview",
-    subtitle: "Your secure workspace at a glance.",
-    section: "Employee",
+    title: "Employee Workspace",
+    subtitle:
+      "View your assigned applications, access activity and account information.",
+    section: "Employee Workspace",
   },
+
   "/employee/request-access": {
-    title: "Request Access",
-    subtitle: "Request access to protected applications.",
-    section: "Employee",
+    title: "Application Access Requests",
+    subtitle:
+      "Request authorization to access organizational applications and protected resources.",
+    section: "Access Management",
   },
+
   "/employee/applications": {
-    title: "Available Applications",
-    subtitle: "Explore applications available to you.",
-    section: "Employee",
+    title: "My Available Applications",
+    subtitle:
+      "Explore organizational applications assigned to your account.",
+    section: "Applications",
   },
+
   "/employee/history": {
-    title: "Access History",
-    subtitle: "Track your access requests and their decisions.",
-    section: "Employee",
+    title: "My Access History",
+    subtitle:
+      "Track your application access attempts and review their security decisions.",
+    section: "Access Management",
   },
+
+  // =========================================================
+  // COMMON
+  // =========================================================
+
   "/profile": {
-    title: "Profile",
+    title: "My Profile",
+    subtitle:
+      "View your account information and manage your personal profile.",
+    section: "Account",
   },
 };
 
 const PageHeader = () => {
   const location = useLocation();
 
-  const lastUpdated = useSelector((state) => state.analytics.lastUpdated);
+  const lastUpdated = useSelector(
+    (state) => state.analytics.lastUpdated,
+  );
 
   const isAnalystPage = location.pathname.startsWith("/analyst/");
 
   const page = PAGE_CONFIG[location.pathname] || {
     title: "CyberSentinel",
-    subtitle: "Security Management Console",
+    subtitle: "Organizational Security Management Platform",
     section: "Workspace",
   };
 
   return (
     <div className="mb-6 sm:mb-8">
+      {/* Breadcrumb */}
       <div className="mb-2 flex items-center gap-2 text-caption text-muted">
         <span>CyberSentinel</span>
-        {page.section && <span>/</span>}
-        <span>{page?.section}</span>
+
+        {page.section && (
+          <>
+            <span>/</span>
+            <span>{page.section}</span>
+          </>
+        )}
       </div>
 
-      <h1 className="text-head-page text-primary-text">{page.title}</h1>
+      {/* Page Title */}
+      <h1 className="text-head-page text-primary-text">
+        {page.title}
+      </h1>
 
+      {/* Description and Last Updated */}
       <div className="mt-2 flex flex-wrap items-center gap-3">
-        <p className="text-body text-muted">{page.subtitle}</p>
+        <p className="text-body text-muted">
+          {page.subtitle}
+        </p>
 
         {isAnalystPage && lastUpdated && (
           <span className="text-caption text-muted">
-            Last updated: {new Date(lastUpdated).toLocaleTimeString()}
+            Last updated:{" "}
+            {new Date(lastUpdated).toLocaleTimeString()}
           </span>
         )}
       </div>

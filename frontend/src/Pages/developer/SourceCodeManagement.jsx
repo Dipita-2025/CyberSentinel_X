@@ -4,15 +4,7 @@ import { EmptyState } from "../../components/ui";
 const SourceCodeManagement = () => {
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-head-page text-primary-text">
-          Source Code Management
-        </h1>
-
-        <p className="mt-1 text-sm text-muted">
-          Manage connected repositories and monitor your source-code access.
-        </p>
-      </div>
+      
 
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         <div className="card-base flex items-center gap-4 p-5">

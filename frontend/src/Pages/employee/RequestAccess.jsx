@@ -1,4 +1,3 @@
-
 import { useEffect, useState } from "react";
 import { useDispatch } from "react-redux";
 import {
@@ -11,11 +10,7 @@ import {
 
 import { authService, roleService } from "../../services";
 import { showNotification } from "../../Store/Slice/notificationSlice";
-import {
-  Button,
-  Select,
-  Textarea,
-} from "../../components/ui";
+import { Button, Select, Textarea } from "../../components/ui";
 
 const RequestAccess = () => {
   const dispatch = useDispatch();
@@ -36,11 +31,25 @@ const RequestAccess = () => {
     const fetchRequestOptions = async () => {
       try {
         const [applicationData, roleData] = await Promise.all([
-          authService.getMyApplications(),
-          roleService.getRoles(),
+          authService.getRequestableApplications(),
+          roleService.getRequestableRoles(),
         ]);
 
-        setApplications(applicationData.applications || []);
+        const availableApplications = Array.isArray(
+          applicationData.applications,
+        )
+          ? applicationData.applications
+          : [];
+
+        setApplications(
+          availableApplications
+            .map((application) =>
+              typeof application === "string"
+                ? application
+                : application.app_name || application.name,
+            )
+            .filter(Boolean),
+        );
 
         const availableRoles = Array.isArray(roleData)
           ? roleData
@@ -49,19 +58,18 @@ const RequestAccess = () => {
         setRoles(
           availableRoles
             .map((role) =>
-              typeof role === "string" ? role : role.role_name || role.name
+              typeof role === "string" ? role : role.role_name || role.name,
             )
             .filter(Boolean)
-            .filter((role) => role.toLowerCase() !== "admin")
+            .filter((role) => role.toLowerCase() !== "admin"),
         );
       } catch (error) {
         dispatch(
           showNotification({
             message:
-              error.response?.data?.detail ||
-              "Failed to load request options.",
+              error.response?.data?.detail || "Failed to load request options.",
             type: "error",
-          })
+          }),
         );
       } finally {
         setLoading(false);
@@ -77,7 +85,7 @@ const RequestAccess = () => {
         showNotification({
           message: "Please select an application.",
           type: "error",
-        })
+        }),
       );
       return;
     }
@@ -87,7 +95,7 @@ const RequestAccess = () => {
         showNotification({
           message: "Please select a role.",
           type: "error",
-        })
+        }),
       );
       return;
     }
@@ -97,7 +105,7 @@ const RequestAccess = () => {
         showNotification({
           message: "Please provide a reason of at least 5 characters.",
           type: "error",
-        })
+        }),
       );
       return;
     }
@@ -124,7 +132,7 @@ const RequestAccess = () => {
               ? "Application access request submitted successfully."
               : "Role change request submitted successfully.",
           type: "success",
-        })
+        }),
       );
 
       setSelectedApplication("");
@@ -134,10 +142,9 @@ const RequestAccess = () => {
       dispatch(
         showNotification({
           message:
-            error.response?.data?.detail ||
-            "Failed to submit your request.",
+            error.response?.data?.detail || "Failed to submit your request.",
           type: "error",
-        })
+        }),
       );
     } finally {
       setSubmitting(false);
@@ -145,25 +152,28 @@ const RequestAccess = () => {
   };
 
   const handleRequestTypeChange = (type) => {
+    if (submitting) return;
+
     setRequestType(type);
     setSelectedApplication("");
     setSelectedRole("");
     setReason("");
   };
 
+  const roleOptions = roles.map((role) => ({
+    value: role,
+    label: role
+      .replaceAll("_", " ")
+      .replace(/\b\w/g, (char) => char.toUpperCase()),
+  }));
+
+  const applicationOptions = applications.map((application) => ({
+    value: application,
+    label: application,
+  }));
+
   return (
     <div className="space-y-6">
-      {/* Page Header */}
-      <div>
-        <h1 className="text-head-page text-primary-text">
-          Request Access
-        </h1>
-
-        <p className="mt-1 text-sm text-muted">
-          Submit an application access or role change request for administrator approval.
-        </p>
-      </div>
-
       {/* Request Type Selection */}
       <section className="card-base max-w-2xl space-y-5 p-5 sm:p-6">
         <div>
@@ -180,7 +190,9 @@ const RequestAccess = () => {
           <button
             type="button"
             onClick={() => handleRequestTypeChange("application")}
-            className={`flex items-center gap-3 rounded-xl border p-4 text-left transition-colors ${
+            disabled={submitting}
+            aria-pressed={requestType === "application"}
+            className={`flex items-center gap-3 rounded-xl border p-4 text-left transition-colors disabled:cursor-not-allowed disabled:opacity-60 ${
               requestType === "application"
                 ? "border-accent bg-accent/10"
                 : "border-border bg-elevated hover:border-accent/50"
@@ -192,6 +204,7 @@ const RequestAccess = () => {
               <p className="text-sm font-semibold text-primary-text">
                 Application Access
               </p>
+
               <p className="text-xs text-muted">
                 Request access to an application
               </p>
@@ -201,7 +214,9 @@ const RequestAccess = () => {
           <button
             type="button"
             onClick={() => handleRequestTypeChange("role")}
-            className={`flex items-center gap-3 rounded-xl border p-4 text-left transition-colors ${
+            disabled={submitting}
+            aria-pressed={requestType === "role"}
+            className={`flex items-center gap-3 rounded-xl border p-4 text-left transition-colors disabled:cursor-not-allowed disabled:opacity-60 ${
               requestType === "role"
                 ? "border-accent bg-accent/10"
                 : "border-border bg-elevated hover:border-accent/50"
@@ -213,6 +228,7 @@ const RequestAccess = () => {
               <p className="text-sm font-semibold text-primary-text">
                 Role Change
               </p>
+
               <p className="text-xs text-muted">
                 Request a different system role
               </p>
@@ -253,29 +269,40 @@ const RequestAccess = () => {
         ) : (
           <>
             {requestType === "application" ? (
-              <Select
-                label="Application"
-                name="application"
-                value={selectedApplication}
-                onChange={setSelectedApplication}
-                placeholder="Select an application"
-                options={applications.map((application) => ({
-                  value: application,
-                  label: application,
-                }))}
-              />
+              <>
+                {applicationOptions.length > 0 ? (
+                  <Select
+                    label="Application"
+                    name="application"
+                    value={selectedApplication}
+                    onChange={setSelectedApplication}
+                    placeholder="Select an application"
+                    options={applicationOptions}
+                  />
+                ) : (
+                  <p className="rounded-lg border border-border bg-elevated p-3 text-sm text-muted">
+                    No additional applications are currently available to
+                    request.
+                  </p>
+                )}
+              </>
             ) : (
-              <Select
-                label="Requested Role"
-                name="requestedRole"
-                value={selectedRole}
-                onChange={setSelectedRole}
-                placeholder="Select a role"
-                options={roles.map((role) => ({
-                  value: role,
-                  label: role.replaceAll("_", " ").replace(/\b\w/g, (char) => char.toUpperCase()),
-                }))}
-              />
+              <>
+                {roleOptions.length > 0 ? (
+                  <Select
+                    label="Requested Role"
+                    name="requestedRole"
+                    value={selectedRole}
+                    onChange={setSelectedRole}
+                    placeholder="Select a role"
+                    options={roleOptions}
+                  />
+                ) : (
+                  <p className="rounded-lg border border-border bg-elevated p-3 text-sm text-muted">
+                    No additional roles are currently available to request.
+                  </p>
+                )}
+              </>
             )}
 
             <Textarea
@@ -292,7 +319,13 @@ const RequestAccess = () => {
               <Button
                 variant="primary"
                 onClick={handleSubmit}
-                disabled={submitting || loading}
+                disabled={
+                  submitting ||
+                  loading ||
+                  (requestType === "application" &&
+                    applicationOptions.length === 0) ||
+                  (requestType === "role" && roleOptions.length === 0)
+                }
               >
                 {submitting ? (
                   <>

@@ -1,4 +1,3 @@
-
 import api from "../config/api";
 import { getDeviceInformation } from "../utils";
 
@@ -46,32 +45,34 @@ const getMyApplications = async () => {
   return response.data;
 };
 
+const getRequestableApplications = async () => {
+  const response = await api.get("/applications");
+  return response.data;
+};
+
 // Submit an employee application access request
 const requestApplicationAccess = async (requestData) => {
-  const response = await api.post(
-    "/application-access-requests",
-    requestData
-  );
+  const response = await api.post("/application-access-requests", requestData);
 
   return response.data;
 };
 
 // Submit an employee password reset request
 const requestPasswordReset = async (requestData) => {
-  const response = await api.post(
-    "/request-password-reset",
-    requestData
-  );
+  const response = await api.post("/request-password-reset", requestData);
 
   return response.data;
 };
 
 // Set a new password using the one-time email token
 const resetPassword = async (resetData) => {
-  const response = await api.post(
-    "/reset-password",
-    resetData
-  );
+  const response = await api.post("/reset-password", resetData);
+  return response.data;
+};
+
+// Activate a newly created account using its email token
+const activateAccount = async (activationData) => {
+  const response = await api.post("/activate-account", activationData);
 
   return response.data;
 };
@@ -84,9 +85,11 @@ const authService = {
   login,
   getCurrentUser,
   getMyApplications,
+  getRequestableApplications,
   requestApplicationAccess,
   requestPasswordReset,
   resetPassword,
+  activateAccount,
   logout,
 };
 

@@ -27,6 +27,7 @@ const DeveloperRequestAccess = () => {
       ...previous,
       [field]: value,
     }));
+    console.log(formData)
   };
 
   const handleSubmit = (event) => {
@@ -57,18 +58,7 @@ const DeveloperRequestAccess = () => {
 
   return (
     <div className="space-y-6">
-      {/* Page Header */}
-      <div>
-        <h1 className="text-head-page text-primary-text">
-          Request Repository Access
-        </h1>
-
-        <p className="mt-1 text-sm text-muted">
-          Submit a request for access to development applications and
-          source-code resources.
-        </p>
-      </div>
-
+      
       {/* Information Cards */}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         <div className="card-base flex items-center gap-3 p-4">
@@ -125,7 +115,7 @@ const DeveloperRequestAccess = () => {
             <Select
               name="application"
               value={formData.application}
-              onChange={(value) => handleChange("application", value)}
+              onChange={(e) => handleChange("application", value)}
               placeholder="Select an application"
               options={[]}
             />
@@ -162,7 +152,7 @@ const DeveloperRequestAccess = () => {
             <Textarea
               name="justification"
               value={formData.justification}
-              onChange={(value) => handleChange("justification", value)}
+              onChange={(e) => handleChange("justification", e.target.value)}
               placeholder="Explain why you need this access and what development work requires it..."
               rows={5}
             />

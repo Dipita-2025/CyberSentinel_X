@@ -1,10 +1,15 @@
-import { useEffect, useState } from "react";
+
+import { useCallback, useEffect, useState } from "react";
 import { useSelector } from "react-redux";
+import { useNavigate } from "react-router-dom";
+import {
+  AppWindow,
+  ArrowRight,
+  Send,
+  ShieldCheck,
+} from "lucide-react";
 
 import { authService } from "../../services";
-
-import { useNavigate } from "react-router-dom";
-import { Send } from "lucide-react";
 import { Button } from "../../components/ui";
 
 const EmployeeOverview = () => {
@@ -15,80 +20,164 @@ const EmployeeOverview = () => {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
-  useEffect(() => {
-    const fetchDashboardData = async () => {
-      try {
-        setLoading(true);
-        setError("");
+  const fetchDashboardData = useCallback(async () => {
+    try {
+      setLoading(true);
+      setError("");
 
-        const data = await authService.getMyApplications();
-        setDashboardData(data);
-      } catch (err) {
-        setError(
-          err.response?.data?.detail || "Unable to load employee dashboard.",
-        );
-      } finally {
-        setLoading(false);
-      }
-    };
-
-    fetchDashboardData();
+      const data = await authService.getMyApplications();
+      setDashboardData(data);
+    } catch (err) {
+      setError(
+        err.response?.data?.detail ||
+          "Unable to load employee dashboard.",
+      );
+    } finally {
+      setLoading(false);
+    }
   }, []);
 
+  useEffect(() => {
+    fetchDashboardData();
+  }, [fetchDashboardData]);
+
+  const applications = dashboardData?.applications || [];
+  const totalApplications = applications.length;
+
   if (loading) {
-    return <div className="text-muted">Loading dashboard...</div>;
+    return (
+      <div className="card-base flex items-center gap-3 p-6">
+        <div className="h-5 w-5 animate-spin rounded-full border-2 border-accent border-t-transparent" />
+        <p className="text-sm text-muted">
+          Loading your dashboard...
+        </p>
+      </div>
+    );
   }
 
   if (error) {
-    return <div className="text-blocked">{error}</div>;
+    return (
+      <div className="card-base space-y-4 p-6">
+        <p className="text-sm text-blocked">{error}</p>
+        <Button variant="secondary" onClick={fetchDashboardData}>
+          Try Again
+        </Button>
+      </div>
+    );
   }
 
   return (
     <div className="space-y-6">
+      {/* Welcome Section */}
       <div>
-        <h1 className="text-head-page text-primary-text">Employee Dashboard</h1>
-        <p className="mt-1 text-sm text-muted">
-          Welcome back, {user?.username || dashboardData?.username}.
-        </p>
-      </div>
-
-      <div className="card-base p-5">
-        <p className="text-sm text-muted">Accessible Applications</p>
-        <h2 className="mt-2 text-3xl font-bold text-accent">
-          {dashboardData?.total_applications ?? 0}
+        <h2 className="text-head-sec text-primary-text">
+          Welcome back, {user?.username || dashboardData?.username || "Employee"}!
         </h2>
-      </div>
-      <div className="card-base p-5">
-        <h2 className="text-head-sec text-primary-text">Your Applications</h2>
-
         <p className="mt-1 text-sm text-muted">
-          Applications available to your account.
+          Here's an overview of your application access.
         </p>
+      </div>
 
-        {dashboardData?.applications?.length > 0 ? (
-          <div className="mt-4 flex flex-wrap gap-2">
-            {dashboardData.applications.map((app, index) => (
-              <span
+      {/* Application Statistics */}
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+        <div className="card-base flex items-center gap-4 p-5">
+          <div className="rounded-xl bg-accent/10 p-3 text-accent">
+            <AppWindow size={24} />
+          </div>
+
+          <div>
+            <p className="text-sm text-muted">
+              Accessible Applications
+            </p>
+            <h3 className="mt-1 text-2xl font-bold text-primary-text">
+              {totalApplications}
+            </h3>
+          </div>
+        </div>
+
+        <div className="card-base flex items-center gap-4 p-5">
+          <div className="rounded-xl bg-allow-bg p-3 text-allow">
+            <ShieldCheck size={24} />
+          </div>
+
+          <div>
+            <p className="text-sm text-muted">
+              Account Role
+            </p>
+            <h3 className="mt-1 text-lg font-semibold capitalize text-primary-text">
+              {user?.role || dashboardData?.role || "Employee"}
+            </h3>
+          </div>
+        </div>
+      </div>
+
+      {/* Assigned Applications */}
+      <div className="card-base p-5">
+        <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <h2 className="text-head-sec text-primary-text">
+              Your Applications
+            </h2>
+            <p className="mt-1 text-sm text-muted">
+              Applications currently accessible to your account.
+            </p>
+          </div>
+
+          <Button
+            variant="secondary"
+            onClick={() => navigate("/employee/applications")}
+          >
+            View All
+            <ArrowRight size={16} />
+          </Button>
+        </div>
+
+        {applications.length > 0 ? (
+          <div className="mt-5 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            {applications.map((app, index) => (
+              <div
                 key={`${app}-${index}`}
-                className="rounded-lg border border-border bg-elevated px-3 py-2 text-sm text-primary-text"
+                className="flex items-center gap-3 rounded-xl border border-border bg-elevated p-4"
               >
-                {app}
-              </span>
+                <div className="rounded-lg bg-accent/10 p-2.5 text-accent">
+                  <AppWindow size={20} />
+                </div>
+
+                <div className="min-w-0">
+                  <p className="truncate text-sm font-medium text-primary-text">
+                    {app}
+                  </p>
+                  <p className="mt-1 text-xs text-allow">
+                    Accessible
+                  </p>
+                </div>
+              </div>
             ))}
           </div>
         ) : (
-          <p className="mt-4 text-sm text-muted">
-            No applications are currently assigned to your role.
-          </p>
+          <div className="mt-5 rounded-xl border border-dashed border-border p-8 text-center">
+            <AppWindow
+              size={32}
+              className="mx-auto text-muted"
+            />
+            <p className="mt-3 text-sm font-medium text-primary-text">
+              No applications assigned
+            </p>
+            <p className="mt-1 text-xs text-muted">
+              You currently don't have access to any applications.
+            </p>
+          </div>
         )}
       </div>
+
+      {/* Request Access */}
       <div className="card-base flex flex-col gap-4 p-5 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h2 className="text-head-sec text-primary-text">
-            Need access to another application?
+            Need additional access?
           </h2>
           <p className="mt-1 text-sm text-muted">
-            Submit an access request for an application you need.
+            Request access to another organizational application.
           </p>
         </div>
 

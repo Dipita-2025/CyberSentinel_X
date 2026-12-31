@@ -1,7 +1,7 @@
 import React from "react";
 import { useNavigate } from "react-router";
 
-function Logo() {
+function Logo({ className = "" }) {
   const navigate = useNavigate();
   // const isLogin = useSelector((state) => state.auth.isLogin);
   const isLogin = false;
@@ -9,7 +9,7 @@ function Logo() {
   // logo
   return (
     <div
-      className="w-full max-w-200 flex justify-start items-center gap-1"
+      className={`w-full max-w-200 flex justify-start items-center gap-1 ${className.trim()}`}
       onClick={() => (isLogin ? navigate("/login") : navigate("/"))}
     >
       {/* logo image */}

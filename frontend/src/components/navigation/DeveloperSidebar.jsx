@@ -1,8 +1,8 @@
+
 import { NavLink } from "react-router-dom";
 import {
   LayoutDashboard,
   AppWindow,
-  Code2,
   Send,
   History,
   UserRound,
@@ -16,11 +16,6 @@ const NAVIGATION_ITEMS = [
     label: "Available Applications",
     path: "/developer/applications",
     icon: AppWindow,
-  },
-  {
-    label: "Source Code Management",
-    path: "/developer/source-code",
-    icon: Code2,
   },
   { label: "Request Access", path: "/developer/request-access", icon: Send },
   { label: "My Access History", path: "/developer/history", icon: History },

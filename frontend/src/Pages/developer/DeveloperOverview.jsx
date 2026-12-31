@@ -1,5 +1,6 @@
-import { useEffect, useState } from "react";
-import { useSelector } from "react-redux";
+
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { useDispatch, useSelector } from "react-redux";
 import { useNavigate } from "react-router-dom";
 
 import {
@@ -8,7 +9,8 @@ import {
   XCircle,
   History,
   ArrowRight,
-  Code2,
+  RefreshCw,
+  Clock,
 } from "lucide-react";
 
 import { authService, logService } from "../../services";
@@ -17,7 +19,6 @@ import { StatCard, Button, EmptyState } from "../../components/ui";
 import { DataTable } from "../../components/tables";
 
 import { showNotification } from "../../Store/Slice/notificationSlice";
-import { useDispatch } from "react-redux";
 
 const DeveloperOverview = () => {
   const navigate = useNavigate();
@@ -29,43 +30,116 @@ const DeveloperOverview = () => {
   const [logs, setLogs] = useState([]);
 
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
 
-  useEffect(() => {
-    const fetchDashboardData = async () => {
-      try {
+  // =========================================================
+  // FETCH DASHBOARD DATA
+  // =========================================================
+
+  const fetchDashboardData = useCallback(
+    async (isRefresh = false) => {
+      if (isRefresh) {
+        setRefreshing(true);
+      } else {
         setLoading(true);
+      }
 
-        const [applicationData, historyData] = await Promise.all([
-          authService.getMyApplications(),
-          logService.getMyAccessHistory(),
-        ]);
+      const results = await Promise.allSettled([
+        authService.getMyApplications(),
+        logService.getMyAccessHistory(),
+      ]);
 
-        setApplications(applicationData.applications || []);
-        setLogs(historyData.logs || []);
-      } catch (error) {
+      const [applicationResult, historyResult] = results;
+
+      // Applications
+      if (applicationResult.status === "fulfilled") {
+        setApplications(
+          Array.isArray(applicationResult.value?.applications)
+            ? applicationResult.value.applications
+            : [],
+        );
+      } else {
         dispatch(
           showNotification({
             message:
-              error.response?.data?.detail ||
-              "Unable to load developer dashboard.",
+              applicationResult.reason?.response?.data?.detail ||
+              "Unable to load available applications.",
             type: "error",
           }),
         );
-      } finally {
-        setLoading(false);
       }
-    };
 
+      // Access history
+      if (historyResult.status === "fulfilled") {
+        setLogs(
+          Array.isArray(historyResult.value?.logs)
+            ? historyResult.value.logs
+            : [],
+        );
+      } else {
+        dispatch(
+          showNotification({
+            message:
+              historyResult.reason?.response?.data?.detail ||
+              "Unable to load access history.",
+            type: "error",
+          }),
+        );
+      }
+
+      setLoading(false);
+      setRefreshing(false);
+    },
+    [dispatch],
+  );
+
+  useEffect(() => {
     fetchDashboardData();
-  }, [dispatch]);
+  }, [fetchDashboardData]);
 
-  const totalRequests = logs.length;
+  // =========================================================
+  // ACCESS STATISTICS
+  // =========================================================
 
-  const allowedRequests = logs.filter((log) => log.decision === "ALLOW").length;
+  const statistics = useMemo(() => {
+    return {
+      total: logs.length,
 
-  const blockedRequests = logs.filter((log) => log.decision === "BLOCK").length;
+      allowed: logs.filter(
+        (log) => log.decision === "ALLOW",
+      ).length,
 
-  const reviewRequests = logs.filter((log) => log.decision === "REVIEW").length;
+      blocked: logs.filter(
+        (log) => log.decision === "BLOCK",
+      ).length,
+
+      review: logs.filter(
+        (log) => log.decision === "REVIEW",
+      ).length,
+    };
+  }, [logs]);
+
+  // =========================================================
+  // RECENT ACCESS ACTIVITY
+  // =========================================================
+
+  const recentLogs = useMemo(() => {
+    return [...logs]
+      .sort((a, b) => {
+        const dateA = new Date(a.created_at || 0).getTime();
+        const dateB = new Date(b.created_at || 0).getTime();
+
+        return (
+          (Number.isFinite(dateB) ? dateB : 0) -
+          (Number.isFinite(dateA) ? dateA : 0)
+        );
+      })
+      .slice(0, 5);
+  }, [logs]);
+
+  // =========================================================
+  // TABLE COLUMNS
+  // =========================================================
 
   const columns = [
     {
@@ -78,13 +152,15 @@ const DeveloperOverview = () => {
       key: "trust_score",
       label: "Trust Score",
       sortable: true,
-      render: (value) => (value != null ? Number(value).toFixed(2) : "—"),
+      render: (value) =>
+        value != null ? Number(value).toFixed(2) : "—",
     },
     {
       key: "ml_risk",
       label: "ML Risk",
       sortable: true,
-      render: (value) => (value != null ? `${Number(value).toFixed(2)}%` : "—"),
+      render: (value) =>
+        value != null ? `${Number(value).toFixed(2)}%` : "—",
     },
     {
       key: "decision",
@@ -112,34 +188,49 @@ const DeveloperOverview = () => {
       key: "created_at",
       label: "Timestamp",
       sortable: true,
-      render: (value) => (value ? new Date(value).toLocaleString() : "—"),
+      render: (value) =>
+        value ? new Date(value).toLocaleString() : "—",
     },
   ];
 
+  // =========================================================
+  // LOADING STATE
+  // =========================================================
+
   if (loading) {
     return (
-      <div className="flex items-center justify-center py-16 text-muted">
-        Loading developer dashboard...
+      <div className="flex items-center justify-center gap-3 py-16 text-muted">
+        <RefreshCw size={19} className="animate-spin" />
+        <span>Loading developer dashboard...</span>
       </div>
     );
   }
 
+  // =========================================================
+  // PAGE
+  // =========================================================
+
   return (
     <div className="space-y-6">
-      {/* Dashboard Header */}
-      <div>
-        <h1 className="text-head-page text-primary-text">
-          Developer Dashboard
-        </h1>
 
-        <p className="mt-1 text-sm text-muted">
-          Welcome back, {user?.username || "Developer"}. Here's your development
-          workspace overview.
-        </p>
+      {/* Dashboard Header */}
+
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-end">
+        <Button
+          variant="primary"
+          loading={refreshing}
+          disabled={refreshing}
+          onClick={() => fetchDashboardData(true)}
+        >
+          <RefreshCw size={16} />
+          Refresh
+        </Button>
       </div>
 
       {/* Statistics */}
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-5">
+
         <StatCard
           title="Available Applications"
           value={applications.length}
@@ -149,29 +240,40 @@ const DeveloperOverview = () => {
 
         <StatCard
           title="Total Access Requests"
-          value={totalRequests}
+          value={statistics.total}
           description="Recorded access attempts"
           icon={History}
         />
 
         <StatCard
           title="Allowed Requests"
-          value={allowedRequests}
+          value={statistics.allowed}
           description="Successfully allowed"
           icon={CheckCircle}
         />
 
         <StatCard
           title="Blocked Requests"
-          value={blockedRequests}
-          description={`${reviewRequests} pending review decisions`}
+          value={statistics.blocked}
+          description="Access denied"
           icon={XCircle}
         />
+
+        <StatCard
+          title="Review Decisions"
+          value={statistics.review}
+          description="Access attempts requiring additional review"
+          icon={Clock}
+        />
+
       </div>
 
-      {/* Applications */}
+      {/* Available Applications */}
+
       <section className="card-base min-w-0 p-5">
+
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+
           <div>
             <h2 className="text-head-sec text-primary-text">
               Available Applications
@@ -183,16 +285,18 @@ const DeveloperOverview = () => {
           </div>
 
           <Button
-            variant="outline"
+            variant="primary"
             onClick={() => navigate("/developer/applications")}
           >
             View All
             <ArrowRight size={16} />
           </Button>
+
         </div>
 
         {applications.length > 0 ? (
           <div className="mt-5 grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
+
             {applications.map((application, index) => (
               <div
                 key={`${application}-${index}`}
@@ -207,10 +311,13 @@ const DeveloperOverview = () => {
                     {application}
                   </p>
 
-                  <p className="mt-1 text-xs text-allow">Access Available</p>
+                  <p className="mt-1 text-xs text-allow">
+                    Access Available
+                  </p>
                 </div>
               </div>
             ))}
+
           </div>
         ) : (
           <div className="mt-5">
@@ -220,89 +327,99 @@ const DeveloperOverview = () => {
             />
           </div>
         )}
+
       </section>
 
       {/* Recent Access Activity */}
+
       <section className="card-base min-w-0 p-4 sm:p-5">
+
         <div className="mb-5 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+
           <div>
             <h2 className="text-head-sec text-primary-text">
               Recent Access Activity
             </h2>
 
             <p className="mt-1 text-caption text-muted">
-              Your latest access evaluation history.
+              Your five most recent access evaluation records.
             </p>
           </div>
 
           <Button
-            variant="outline"
+            variant="primary"
             onClick={() => navigate("/developer/history")}
           >
             View History
             <ArrowRight size={16} />
           </Button>
+
         </div>
 
         <DataTable
           columns={columns}
-          data={logs.slice(0, 5)}
+          data={recentLogs}
           loading={false}
           emptyMessage="No access activity recorded yet."
           rowKey="id"
         />
+
       </section>
 
       {/* Quick Actions */}
+
       <section className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-        <button
-          type="button"
+
+        <Button
+          variant="outline"
+          className="w-full justify-between p-4!"
           onClick={() => navigate("/developer/applications")}
-          className="card-base flex items-center justify-between gap-4 p-5 text-left transition-colors hover:border-accent"
         >
-          <div className="flex items-center gap-3">
-            <div className="flex size-11 items-center justify-center rounded-xl bg-accent-light/10 text-accent-light">
+          <span className="flex items-center gap-3">
+            <span className="flex size-11 items-center justify-center rounded-xl bg-accent-light/10 text-accent-light">
               <AppWindow size={21} />
-            </div>
+            </span>
 
-            <div>
-              <h3 className="text-sm font-semibold text-primary-text">
+            <span className="text-left">
+              <span className="block text-sm font-semibold text-primary-text">
                 Browse Applications
-              </h3>
+              </span>
 
-              <p className="mt-1 text-xs text-muted">
+              <span className="mt-1 block text-xs font-normal text-muted">
                 View your available applications.
-              </p>
-            </div>
-          </div>
+              </span>
+            </span>
+          </span>
 
           <ArrowRight size={18} className="shrink-0 text-muted" />
-        </button>
+        </Button>
 
-        <button
-          type="button"
+        <Button
+          variant="outline"
+          className="w-full justify-between p-4!"
           onClick={() => navigate("/developer/history")}
-          className="card-base flex items-center justify-between gap-4 p-5 text-left transition-colors hover:border-accent"
         >
-          <div className="flex items-center gap-3">
-            <div className="flex size-11 items-center justify-center rounded-xl bg-accent-light/10 text-accent-light">
+          <span className="flex items-center gap-3">
+            <span className="flex size-11 items-center justify-center rounded-xl bg-accent-light/10 text-accent-light">
               <History size={21} />
-            </div>
+            </span>
 
-            <div>
-              <h3 className="text-sm font-semibold text-primary-text">
+            <span className="text-left">
+              <span className="block text-sm font-semibold text-primary-text">
                 Access History
-              </h3>
+              </span>
 
-              <p className="mt-1 text-xs text-muted">
+              <span className="mt-1 block text-xs font-normal text-muted">
                 Review your previous access attempts.
-              </p>
-            </div>
-          </div>
+              </span>
+            </span>
+          </span>
 
           <ArrowRight size={18} className="shrink-0 text-muted" />
-        </button>
+        </Button>
+
       </section>
+
     </div>
   );
 };

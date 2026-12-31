@@ -64,16 +64,6 @@ const DeveloperAccessHistory = () => {
 
   return (
     <div className="space-y-6">
-      {/* Page Header */}
-      <div>
-        <h1 className="text-head-page text-primary-text">
-          Developer Access History
-        </h1>
-
-        <p className="mt-1 text-sm text-muted">
-          Track and review your previous application access attempts.
-        </p>
-      </div>
 
       {/* Statistics */}
       <AccessLogStats logs={logs} />

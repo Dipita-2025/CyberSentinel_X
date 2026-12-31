@@ -8,10 +8,7 @@ const roleService = {
 
   // Submit an employee role change request
   requestRoleChange: async (requestData) => {
-    const response = await api.post(
-      "/role-change-requests",
-      requestData
-    );
+    const response = await api.post("/role-change-requests", requestData);
     return response.data;
   },
 
@@ -36,6 +33,10 @@ const roleService = {
     const response = await api.delete("/permissions", {
       data: permissionData,
     });
+    return response.data;
+  },
+  getRequestableRoles: async () => {
+    const response = await api.get("/roles");
     return response.data;
   },
 };

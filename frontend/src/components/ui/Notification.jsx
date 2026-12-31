@@ -1,4 +1,3 @@
-
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { useDispatch, useSelector } from "react-redux";
@@ -36,9 +35,7 @@ const Notification = () => {
     (state) => state.notification,
   );
 
-  const isAuthenticated = useSelector(
-    (state) => state.auth.isAuthenticated,
-  );
+  const isAuthenticated = useSelector((state) => state.auth.isAuthenticated);
 
   const [visible, setVisible] = useState(false);
   const [preferences, setPreferences] = useState(DEFAULT_PREFERENCES);
@@ -150,7 +147,7 @@ const Notification = () => {
   const Icon = config.icon;
 
   return createPortal(
-    <div className="pointer-events-none fixed inset-x-0 top-4 z-[9999] flex justify-center px-4">
+    <div className="pointer-events-none fixed inset-x-0 top-4 z-9999 flex justify-center px-4">
       <div
         role={type === "error" ? "alert" : "status"}
         aria-live={type === "error" ? "assertive" : "polite"}
