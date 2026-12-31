@@ -2006,7 +2006,7 @@ def admin_rename_user(
 
 @app.get("/applications")
 def get_applications(
-    current_user: dict = Depends(require_admin)
+    current_user: dict = Depends(get_current_user)
 ):
 
     applications = get_all_applications()
@@ -2016,33 +2016,40 @@ def get_applications(
         "applications": applications
     }
 
-
 @app.get("/my-applications")
 def get_my_applications(
     current_user: dict = Depends(get_current_user)
 ):
 
+    username = current_user["sub"]
     role_name = current_user["role"]
 
-    permissions = get_role_permissions(
-        role_name
-    )
+    # Retrieve every registered application.
+    all_applications = get_all_applications()
 
     allowed_applications = []
 
-    if permissions:
+    for application in all_applications:
 
-        allowed_applications = [
-            permission["app_name"]
-            for permission in permissions
-            if (
-                permission["app_name"] is not None
-                and permission["can_access"] == 1
-            )
-        ]
+        app_name = application["app_name"]
+
+        # Admin has unrestricted application access.
+        if role_name.lower() == "admin":
+            allowed_applications.append(app_name)
+            continue
+
+        # Check individual permission and existing RBAC.
+        has_permission = check_user_application_permission(
+            username,
+            role_name,
+            app_name
+        )
+
+        if has_permission:
+            allowed_applications.append(app_name)
 
     return {
-        "username": current_user["sub"],
+        "username": username,
         "role": role_name,
         "total_applications": len(allowed_applications),
         "applications": allowed_applications
