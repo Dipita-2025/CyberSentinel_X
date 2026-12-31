@@ -1,12 +1,14 @@
+
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useDispatch } from "react-redux";
+import { RefreshCw } from "lucide-react";
 
 import { Button } from "../../components/ui";
 
 import { showNotification } from "../../Store/Slice/notificationSlice";
-import { logService } from "../../services";
+import { setLastUpdated } from "../../Store/Slice/analyticsSlice";
 
-import { RefreshCw } from "lucide-react";
+import { logService } from "../../services";
 
 import { RecentAccessActivity } from "../../features/analytics/components";
 
@@ -30,14 +32,27 @@ const AnalystOverview = () => {
 
       const response = await logService.getLogs();
 
-      setLogs(response.logs || []);
+      let receivedLogs = [];
+
+      if (Array.isArray(response)) {
+        receivedLogs = response;
+      } else if (response && Array.isArray(response.logs)) {
+        receivedLogs = response.logs;
+      } else if (response !== null && response !== undefined) {
+        throw new Error("Unexpected access logs response format.");
+      }
+
+      setLogs(receivedLogs);
+
+      dispatch(setLastUpdated(new Date().toISOString()));
     } catch (error) {
       dispatch(
         showNotification({
+          type: "error",
           message:
             error.response?.data?.detail ||
+            error.message ||
             "Failed to load security analytics.",
-          type: "error",
         }),
       );
     } finally {
@@ -49,7 +64,18 @@ const AnalystOverview = () => {
     fetchLogs();
   }, [fetchLogs]);
 
-  // Calculate security statistics
+  // Validate numerical values between 0 and 100
+  const isValidScore = (value) => {
+    if (value === null || value === undefined || value === "") {
+      return false;
+    }
+
+    const score = Number(value);
+
+    return Number.isFinite(score) && score >= 0 && score <= 100;
+  };
+
+  // Security statistics
   const stats = useMemo(
     () => ({
       totalRequests: logs.length,
@@ -60,12 +86,13 @@ const AnalystOverview = () => {
     [logs],
   );
 
-  // Prepare last 7 days of access activity
+  // Seven-day security activity
   const activityData = useMemo(() => {
     const days = [];
 
     for (let i = 6; i >= 0; i--) {
       const date = new Date();
+      date.setHours(0, 0, 0, 0);
       date.setDate(date.getDate() - i);
 
       const key = [
@@ -113,64 +140,107 @@ const AnalystOverview = () => {
     return days.map(({ key, ...day }) => day);
   }, [logs]);
 
-  // Prepare ML risk distribution
+  // ML risk distribution
   const riskData = useMemo(() => {
-    const attack = logs.filter((log) => Number(log.ml_risk) >= 50).length;
+    const validLogs = logs.filter((log) => isValidScore(log.ml_risk));
 
-    const benign = logs.filter((log) => Number(log.ml_risk) < 50).length;
-
-    return [
-      { name: "ATTACK", value: attack },
-      { name: "BENIGN", value: benign },
-    ];
-  }, [logs]);
-
-  // Prepare trust score distribution
-  const trustData = useMemo(() => {
     return [
       {
         name: "HIGH",
-        value: logs.filter((log) => Number(log.trust_score) >= 80).length,
+        value: validLogs.filter((log) => Number(log.ml_risk) >= 70).length,
       },
       {
         name: "MEDIUM",
-        value: logs.filter(
+        value: validLogs.filter(
           (log) =>
-            Number(log.trust_score) >= 50 && Number(log.trust_score) < 80,
+            Number(log.ml_risk) >= 40 && Number(log.ml_risk) < 70,
         ).length,
       },
       {
         name: "LOW",
-        value: logs.filter((log) => Number(log.trust_score) < 50).length,
+        value: validLogs.filter((log) => Number(log.ml_risk) < 40).length,
+      },
+    ];
+  }, [logs]);
+
+  // Trust score distribution
+  const trustData = useMemo(() => {
+    const validLogs = logs.filter((log) =>
+      isValidScore(log.trust_score),
+    );
+
+    return [
+      {
+        name: "HIGH",
+        value: validLogs.filter(
+          (log) => Number(log.trust_score) >= 80,
+        ).length,
+      },
+      {
+        name: "MEDIUM",
+        value: validLogs.filter(
+          (log) =>
+            Number(log.trust_score) >= 50 &&
+            Number(log.trust_score) < 80,
+        ).length,
+      },
+      {
+        name: "LOW",
+        value: validLogs.filter(
+          (log) => Number(log.trust_score) < 50,
+        ).length,
       },
     ];
   }, [logs]);
 
   return (
     <div className="space-y-6">
-      <div className="flex gap-3  sm:items-center justify-end">
+      {/* Dashboard Actions */}
+      <div className="flex justify-end">
         <Button
-          size="md"
+          variant="primary"
           onClick={fetchLogs}
-          loading={loading}
           disabled={loading}
-          className="px-4!"
         >
-          <RefreshCw size={16} />
+          <RefreshCw
+            size={16}
+            className={loading ? "animate-spin" : ""}
+          />
           Refresh
         </Button>
       </div>
 
-      <SecurityAnalyticsStats stats={stats} loading={loading} />
+      {/* Security Statistics */}
+      <SecurityAnalyticsStats
+        stats={stats}
+        loading={loading}
+      />
 
-      <div className="grid grid-cols-1 gap-4 xl:grid-cols-2 ">
-        <SecurityActivityChart data={activityData} loading={loading} />
+        <SecurityActivityChart
+          data={activityData}
+          loading={loading}
+        />
+      {/* Security Activity and ML Risk */}
+      <div className="grid grid-cols-1 gap-5 xl:grid-cols-2">
 
-        <RiskDistributionChart data={riskData} loading={loading} />
+        <RiskDistributionChart
+          data={riskData}
+          loading={loading}
+        />
+
+        {/* Trust Score Distribution */}
+        <TrustScoreChart
+          data={trustData}
+          loading={loading}
+        />
       </div>
-      <TrustScoreChart data={trustData} loading={loading} />
 
-      <RecentAccessActivity logs={logs} loading={loading} />
+
+      {/* Recent Access Activity */}
+      <RecentAccessActivity
+        logs={logs}
+        loading={loading}
+      />
     </div>
   );
 };

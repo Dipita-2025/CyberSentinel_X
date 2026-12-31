@@ -1,3 +1,4 @@
+
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useDispatch } from "react-redux";
 
@@ -22,7 +23,7 @@ const MLAnalytics = () => {
   const dispatch = useDispatch();
 
   const [logs, setLogs] = useState([]);
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
 
   // Fetch access logs
   const fetchLogs = useCallback(async () => {
@@ -42,10 +43,9 @@ const MLAnalytics = () => {
       }
 
       setLogs(receivedLogs);
+
       dispatch(setLastUpdated(new Date().toISOString()));
     } catch (error) {
-      setLogs([]);
-
       dispatch(
         showNotification({
           type: "error",
@@ -60,15 +60,11 @@ const MLAnalytics = () => {
     }
   }, [dispatch]);
 
+  // Initial fetch and automatic refresh
   useEffect(() => {
     fetchLogs();
 
-    const intervalId = setInterval(
-      () => {
-        fetchLogs();
-      },
-      5 * 60 * 1000,
-    );
+    const intervalId = setInterval(fetchLogs, 5 * 60 * 1000);
 
     return () => clearInterval(intervalId);
   }, [fetchLogs]);
@@ -87,7 +83,8 @@ const MLAnalytics = () => {
 
     const averageRisk =
       validRisks.length > 0
-        ? validRisks.reduce((sum, risk) => sum + risk, 0) / validRisks.length
+        ? validRisks.reduce((sum, risk) => sum + risk, 0) /
+          validRisks.length
         : 0;
 
     return {
@@ -158,7 +155,8 @@ const MLAnalytics = () => {
         name: "MEDIUM",
         value: validLogs.filter(
           (log) =>
-            Number(log.trust_score) >= 50 && Number(log.trust_score) < 80,
+            Number(log.trust_score) >= 50 &&
+            Number(log.trust_score) < 80,
         ).length,
       },
       {
@@ -172,11 +170,12 @@ const MLAnalytics = () => {
   const activityData = useMemo(() => {
     const days = Array.from({ length: 7 }, (_, index) => {
       const date = new Date();
+      date.setHours(0, 0, 0, 0);
       date.setDate(date.getDate() - (6 - index));
 
       return {
         date,
-        label: date.toLocaleDateString("en-US", {
+        label: date.toLocaleDateString("en-IN", {
           weekday: "short",
         }),
         allowed: 0,
@@ -214,37 +213,51 @@ const MLAnalytics = () => {
   return (
     <div className="space-y-6">
       {/* Page Header */}
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <h1 className="text-head-page text-primary-text">ML Analytics</h1>
-
-          <p className="mt-1 text-muted">
-            Analyze machine learning risk predictions and trust engine
-            performance.
-          </p>
-        </div>
-
-        <Button variant="secondary" onClick={fetchLogs} disabled={loading}>
-          <RefreshCw size={16} className={loading ? "animate-spin" : ""} />
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-end">
+        
+        <Button
+          variant="primary"
+          onClick={fetchLogs}
+          disabled={loading}
+        >
+          <RefreshCw
+            size={16}
+            className={loading ? "animate-spin" : ""}
+          />
           Refresh
         </Button>
       </div>
 
       {/* Average ML Risk */}
-      <MLAnalyticsStats averageRisk={stats.averageRisk} loading={loading} />
+      <MLAnalyticsStats
+        averageRisk={stats.averageRisk}
+        loading={loading}
+      />
 
       {/* Request Statistics */}
-      <SecurityAnalyticsStats stats={stats} loading={loading} />
+      <SecurityAnalyticsStats
+        stats={stats}
+        loading={loading}
+      />
 
       {/* Risk and Trust Distribution */}
       <div className="grid grid-cols-1 gap-6 xl:grid-cols-2">
-        <RiskDistributionChart data={riskData} loading={loading} />
+        <RiskDistributionChart
+          data={riskData}
+          loading={loading}
+        />
 
-        <TrustScoreChart data={trustData} loading={loading} />
+        <TrustScoreChart
+          data={trustData}
+          loading={loading}
+        />
       </div>
 
       {/* Security Activity */}
-      <SecurityActivityChart data={activityData} loading={loading} />
+      <SecurityActivityChart
+        data={activityData}
+        loading={loading}
+      />
 
       {/* Prediction History */}
       <AccessLogTable

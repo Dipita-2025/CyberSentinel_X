@@ -2,33 +2,58 @@ from pydantic import BaseModel, Field
 from typing import List
 
 
-class AccessRequest(BaseModel):
-    device: str
-    user_trust: float
-    device_trust: float
-    ip_reputation: float
-    network_features: List[float]
-    app_name: str
+class DeviceInfo(BaseModel):
+    browser: str = Field(min_length=1, max_length=100)
+    platform: str = Field(min_length=1, max_length=150)
+    user_agent: str = Field(min_length=1, max_length=1000)
+    language: str = Field(min_length=1, max_length=50)
 
+# Authentication
 
 class LoginRequest(BaseModel):
     username: str
     password: str
+    device_info: DeviceInfo | None = None
 
-from pydantic import BaseModel
+
+class DeviceAssociationRequest(BaseModel):
+    username: str = Field(min_length=1, max_length=150)
+    device_id: str = Field(min_length=1, max_length=128)
+
+# Access control
+
+
+
+class AccessRequest(BaseModel):
+    agent_device_id: str | None = Field(
+        default=None,
+        min_length=1,
+        max_length=128
+    )
+    app_name: str = Field(min_length=1, max_length=150)
+    device_info: DeviceInfo
+# Role management
 
 class RoleCreate(BaseModel):
     role_name: str
-    description: str 
+    description: str
+
+
+# Permission management
 
 class PermissionRequest(BaseModel):
     role_name: str
-    app_name: str   
+    app_name: str
 
+
+# Application management
 
 class ApplicationCreate(BaseModel):
     app_name: str
     description: str
+
+
+# User management
 
 class UserRoleUpdate(BaseModel):
     role_name: str
@@ -78,6 +103,9 @@ class UserCreate(BaseModel):
     phone: str | None = None
     department: str | None = None
     applications: List[str] = Field(default_factory=list)
+
+
+# System settings
 
 class SystemSettings(BaseModel):
     platformName: str = Field(min_length=1, max_length=100)

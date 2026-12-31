@@ -1,13 +1,13 @@
+
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useDispatch } from "react-redux";
 
 import { Button } from "../../components/ui";
 import { showNotification } from "../../Store/Slice/notificationSlice";
+import { setLastUpdated } from "../../Store/Slice/analyticsSlice";
 import { logService } from "../../services";
 
 import { RefreshCw } from "lucide-react";
-
-import { setLastUpdated } from "../../Store/Slice/analyticsSlice";
 
 import {
   AccessLogTable,
@@ -24,9 +24,7 @@ const ThreatMonitoring = () => {
   const dispatch = useDispatch();
 
   const [logs, setLogs] = useState([]);
-  const [loading, setLoading] = useState(false);
-
-  const [lastUpdated, setLastUpdated] = useState(null);
+  const [loading, setLoading] = useState(true);
 
   const [search, setSearch] = useState("");
   const [decision, setDecision] = useState("ALL");
@@ -50,10 +48,9 @@ const ThreatMonitoring = () => {
       }
 
       setLogs(receivedLogs);
+
       dispatch(setLastUpdated(new Date().toISOString()));
     } catch (error) {
-      setLogs([]);
-
       dispatch(
         showNotification({
           type: "error",
@@ -68,15 +65,13 @@ const ThreatMonitoring = () => {
     }
   }, [dispatch]);
 
+  // Initial fetch and automatic refresh
   useEffect(() => {
     fetchLogs();
 
-    const intervalId = setInterval(
-      () => {
-        fetchLogs();
-      },
-      5 * 60 * 1000,
-    );
+    const intervalId = setInterval(() => {
+      fetchLogs();
+    }, 5 * 60 * 1000);
 
     return () => clearInterval(intervalId);
   }, [fetchLogs]);
@@ -100,17 +95,23 @@ const ThreatMonitoring = () => {
     return [
       {
         name: "HIGH",
-        value: validLogs.filter((log) => Number(log.ml_risk) >= 70).length,
+        value: validLogs.filter(
+          (log) => Number(log.ml_risk) >= 70,
+        ).length,
       },
       {
         name: "MEDIUM",
         value: validLogs.filter(
-          (log) => Number(log.ml_risk) >= 40 && Number(log.ml_risk) < 70,
+          (log) =>
+            Number(log.ml_risk) >= 40 &&
+            Number(log.ml_risk) < 70,
         ).length,
       },
       {
         name: "LOW",
-        value: validLogs.filter((log) => Number(log.ml_risk) < 40).length,
+        value: validLogs.filter(
+          (log) => Number(log.ml_risk) < 40,
+        ).length,
       },
     ];
   }, [logs]);
@@ -120,31 +121,39 @@ const ThreatMonitoring = () => {
     return logs.filter((log) => {
       const username = String(log.username ?? "").toLowerCase();
       const device = String(log.device ?? "").toLowerCase();
-      const searchValue = search.toLowerCase();
+      const searchValue = search.trim().toLowerCase();
 
       const matchesSearch =
-        username.includes(searchValue) || device.includes(searchValue);
+        username.includes(searchValue) ||
+        device.includes(searchValue);
 
-      const matchesDecision = decision === "ALL" || log.decision === decision;
+      const matchesDecision =
+        decision === "ALL" || log.decision === decision;
 
-      const risk =
+      const hasValidRisk =
         log.ml_risk !== null &&
         log.ml_risk !== undefined &&
         log.ml_risk !== "" &&
         Number.isFinite(Number(log.ml_risk)) &&
         Number(log.ml_risk) >= 0 &&
-        Number(log.ml_risk) <= 100
-          ? Number(log.ml_risk)
-          : null;
+        Number(log.ml_risk) <= 100;
+
+      const risk = hasValidRisk ? Number(log.ml_risk) : null;
 
       const matchesThreatLevel =
         threatLevel === "ALL" ||
         (risk !== null &&
-          ((threatLevel === "HIGH" && risk >= 70) ||
+          (
+            (threatLevel === "HIGH" && risk >= 70) ||
             (threatLevel === "MEDIUM" && risk >= 40 && risk < 70) ||
-            (threatLevel === "LOW" && risk < 40)));
+            (threatLevel === "LOW" && risk < 40)
+          ));
 
-      return matchesSearch && matchesDecision && matchesThreatLevel;
+      return (
+        matchesSearch &&
+        matchesDecision &&
+        matchesThreatLevel
+      );
     });
   }, [logs, search, decision, threatLevel]);
 
@@ -152,11 +161,12 @@ const ThreatMonitoring = () => {
   const activityData = useMemo(() => {
     const days = Array.from({ length: 7 }, (_, index) => {
       const date = new Date();
+      date.setHours(0, 0, 0, 0);
       date.setDate(date.getDate() - (6 - index));
 
       return {
         date,
-        label: date.toLocaleDateString("en-US", {
+        label: date.toLocaleDateString("en-IN", {
           weekday: "short",
         }),
         allowed: 0,
@@ -173,14 +183,15 @@ const ThreatMonitoring = () => {
       if (Number.isNaN(logDate.getTime())) return;
 
       const day = days.find(
-        (item) => item.date.toDateString() === logDate.toDateString(),
+        (item) =>
+          item.date.toDateString() === logDate.toDateString(),
       );
 
       if (!day) return;
 
-      if (log.decision === "ALLOW") day.allowed += 1;
-      if (log.decision === "REVIEW") day.review += 1;
-      if (log.decision === "BLOCK") day.blocked += 1;
+      if (log.decision === "ALLOW") day.allowed++;
+      if (log.decision === "REVIEW") day.review++;
+      if (log.decision === "BLOCK") day.blocked++;
     });
 
     return days.map(({ label, allowed, review, blocked }) => ({
@@ -193,10 +204,17 @@ const ThreatMonitoring = () => {
 
   return (
     <div className="space-y-6">
-      {/* Page Header */}
+      {/* Dashboard Actions */}
       <div className="flex justify-end">
-        <Button variant="secondary" onClick={fetchLogs} disabled={loading}>
-          <RefreshCw size={16} className={loading ? "animate-spin" : ""} />
+        <Button
+          variant="primary"
+          onClick={fetchLogs}
+          disabled={loading}
+        >
+          <RefreshCw
+            size={16}
+            className={loading ? "animate-spin" : ""}
+          />
           Refresh
         </Button>
       </div>
@@ -206,9 +224,15 @@ const ThreatMonitoring = () => {
 
       {/* Activity and Risk Charts */}
       <div className="grid grid-cols-1 gap-5 xl:grid-cols-2">
-        <SecurityActivityChart data={activityData} loading={loading} />
+        <SecurityActivityChart
+          data={activityData}
+          loading={loading}
+        />
 
-        <RiskDistributionChart data={riskData} loading={loading} />
+        <RiskDistributionChart
+          data={riskData}
+          loading={loading}
+        />
       </div>
 
       {/* Access Log Filters */}

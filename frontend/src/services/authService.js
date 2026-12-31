@@ -1,8 +1,15 @@
 
 import api from "../config/api";
+import { getDeviceInformation } from "../utils";
 
 const login = async (credentials) => {
-  const response = await api.post("/login", credentials);
+  const deviceInfo = getDeviceInformation();
+
+  const response = await api.post("/login", {
+    ...credentials,
+    device_info: deviceInfo,
+  });
+
   const data = response.data;
 
   if (!data.access_token) {
