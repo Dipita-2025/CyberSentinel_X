@@ -1,3 +1,4 @@
+
 import { PieChart } from "../../../components/charts";
 
 const RISK_COLORS = {
@@ -9,16 +10,29 @@ const RISK_COLORS = {
 };
 
 const RiskDistributionChart = ({ data = [], loading = false }) => {
-  const chartData = data.map((item) => ({
+  const chartData = (Array.isArray(data) ? data : []).map((item) => ({
     ...item,
+    value: Number(item.value) || 0,
     color: RISK_COLORS[item.name] || "var(--text-muted)",
   }));
 
-
   const total = chartData.reduce(
-    (sum, item) => sum + (Number(item.value) || 0),
+    (sum, item) => sum + item.value,
     0,
   );
+
+  // Support both risk-level and prediction-based distributions.
+  const attackCount = chartData.find(
+    (item) => item.name === "ATTACK",
+  )?.value;
+
+  const totalValue = attackCount !== undefined
+    ? attackCount
+    : total;
+
+  const totalLabel = attackCount !== undefined
+    ? "Attacks"
+    : "Assessments";
 
   return (
     <section className="card-base min-w-0 p-4 sm:p-5">
@@ -43,14 +57,20 @@ const RiskDistributionChart = ({ data = [], loading = false }) => {
       ) : (
         <div className="flex flex-col items-center gap-2 sm:flex-row sm:gap-3">
           <div className="w-full min-w-0 sm:w-1/2">
-            <PieChart data={chartData} total={data.filter((item) => item.name === "ATTACK")[0].value} totalLabel="Attacks" />
+            <PieChart
+              data={chartData}
+              total={totalValue}
+              totalLabel={totalLabel}
+            />
           </div>
 
           <div className="flex w-full flex-col gap-3 rounded-md border border-border bg-sidebar p-5 sm:w-1/2">
             {chartData
               .filter((item) => item.value > 0)
               .map((item) => {
-                const percentage = ((item.value / total) * 100).toFixed(1);
+                const percentage = (
+                  (item.value / total) * 100
+                ).toFixed(1);
 
                 return (
                   <div

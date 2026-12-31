@@ -13,6 +13,7 @@ import {
 import MainLayout from "../layouts/MainLayout";
 
 import Login from "../pages/auth/Login";
+
 import {
   AdminOverview,
   Users,
@@ -22,13 +23,18 @@ import {
   AccessLogs,
   SecurityAnalytics,
   Approvals,
-  Settings
+  Settings,
 } from "../pages/admin";
+
 import {
   AnalystOverview,
   ThreatMonitoring,
   MLAnalytics,
+  AnalystLogs,
+  AnalystReviews,
+  AnalystReports
 } from "../pages/analyst";
+
 import {
   DeveloperOverview,
   DeveloperApplications,
@@ -36,6 +42,7 @@ import {
   DeveloperRequestAccess,
   DeveloperAccessHistory,
 } from "../pages/developer";
+
 import {
   EmployeeOverview,
   RequestAccess,
@@ -52,28 +59,27 @@ const router = createBrowserRouter([
     path: "/",
     element: <Landing />,
   },
- {
-  element: <PublicRoute />,
-  children: [
-    {
-      path: "/login",
-      element: <Login />,
-    },
-    {
-      path: "/activate-account",
-      element: <ActivateAccount />,
-    },
-    {
-      path: "/forgot-password",
-      element: <ForgotPassword />,
-    },
-    {
-      path: "/reset-password",
-      element: <ResetPassword />,
-    },
-    
-  ],
-},
+  {
+    element: <PublicRoute />,
+    children: [
+      {
+        path: "/login",
+        element: <Login />,
+      },
+      {
+        path: "/activate-account",
+        element: <ActivateAccount />,
+      },
+      {
+        path: "/forgot-password",
+        element: <ForgotPassword />,
+      },
+      {
+        path: "/reset-password",
+        element: <ResetPassword />,
+      },
+    ],
+  },
   {
     element: <ProtectedRoute />,
     children: [
@@ -84,6 +90,8 @@ const router = createBrowserRouter([
             path: "/profile",
             element: <Profile />,
           },
+
+          // ADMIN ROUTES
           {
             element: <RoleRoute allowedRoles={["admin"]} />,
             children: [
@@ -121,10 +129,12 @@ const router = createBrowserRouter([
               },
               {
                 path: "/admin/settings",
-                element: <Settings />
-              }
+                element: <Settings />,
+              },
             ],
           },
+
+          // SECURITY ANALYST ROUTES
           {
             element: <RoleRoute allowedRoles={["security_analyst"]} />,
             children: [
@@ -137,11 +147,25 @@ const router = createBrowserRouter([
                 element: <ThreatMonitoring />,
               },
               {
+                path: "/analyst/logs",
+                element: <AnalystLogs />,
+              },
+              {
                 path: "/analyst/analytics",
                 element: <MLAnalytics />,
               },
+              {
+                path: "/analyst/reviews",
+                element: <AnalystReviews />,
+              },
+              {
+                path: "/analyst/reports",
+                element: <AnalystReports />,
+              },
             ],
           },
+
+          // DEVELOPER ROUTES
           {
             element: <RoleRoute allowedRoles={["developer"]} />,
             children: [
@@ -167,6 +191,8 @@ const router = createBrowserRouter([
               },
             ],
           },
+
+          // EMPLOYEE ROUTES
           {
             element: <RoleRoute allowedRoles={["employee"]} />,
             children: [

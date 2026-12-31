@@ -1,14 +1,8 @@
 
-import { useMemo } from "react";
-
 import { LineChart } from "../../../components/charts";
-import { getTodayAccessActivity } from "../../../utils";
 
-const SecurityActivityChart = ({ logs = [], loading = false }) => {
-  const chartData = useMemo(
-    () => getTodayAccessActivity(logs),
-    [logs]
-  );
+const SecurityActivityChart = ({ data = [], loading = false }) => {
+  const chartData = Array.isArray(data) ? data : [];
 
   return (
     <section className="card-base min-w-0 p-4 sm:p-5">
@@ -18,7 +12,7 @@ const SecurityActivityChart = ({ logs = [], loading = false }) => {
         </h3>
 
         <p className="mt-1 text-caption text-muted">
-          Today's hourly ALLOW, REVIEW, and BLOCK decisions
+          Seven-day ALLOW, REVIEW, and BLOCK access activity
         </p>
       </div>
 
@@ -26,12 +20,15 @@ const SecurityActivityChart = ({ logs = [], loading = false }) => {
         <div className="flex h-72 items-center justify-center text-body text-muted">
           Loading security activity...
         </div>
-      ) : logs.length === 0 ? (
+      ) : chartData.length === 0 ? (
         <div className="flex h-72 items-center justify-center text-body text-muted">
           No security activity data available.
         </div>
       ) : (
-        <LineChart data={chartData} xAxisKey="hour" />
+        <LineChart
+          data={chartData}
+          xAxisKey="date"
+        />
       )}
     </section>
   );
