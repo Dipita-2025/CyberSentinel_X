@@ -746,6 +746,562 @@ def create_rbac_tables():
         connection.close()
 
 
+def create_role_change_requests_table():
+
+    connection = sqlite3.connect(DATABASE_PATH)
+
+    try:
+        cursor = connection.cursor()
+
+        cursor.execute("PRAGMA foreign_keys = ON")
+
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS role_change_requests (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+
+                user_id INTEGER NOT NULL,
+
+                current_role TEXT NOT NULL,
+                requested_role TEXT NOT NULL,
+
+                reason TEXT NOT NULL,
+
+                status TEXT NOT NULL DEFAULT 'PENDING',
+
+                requested_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+
+                reviewed_by TEXT,
+                reviewed_at TIMESTAMP,
+
+                admin_note TEXT,
+
+                FOREIGN KEY (user_id)
+                    REFERENCES users(id)
+                    ON DELETE CASCADE,
+
+                CHECK (
+                    status IN ('PENDING', 'APPROVED', 'REJECTED')
+                )
+            )
+        """)
+
+        connection.commit()
+
+        print("Role change requests table created successfully!")
+
+    finally:
+        connection.close()
+def create_application_access_requests_table():
+
+    connection = sqlite3.connect(DATABASE_PATH)
+
+    try:
+        cursor = connection.cursor()
+        cursor.execute("PRAGMA foreign_keys = ON")
+
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS application_access_requests (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+
+                user_id INTEGER NOT NULL,
+                app_id INTEGER NOT NULL,
+
+                reason TEXT NOT NULL,
+
+                status TEXT NOT NULL DEFAULT 'PENDING',
+
+                requested_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+
+                reviewed_by TEXT,
+                reviewed_at TIMESTAMP,
+
+                admin_note TEXT,
+
+                FOREIGN KEY (user_id)
+                    REFERENCES users(id)
+                    ON DELETE CASCADE,
+
+                FOREIGN KEY (app_id)
+                    REFERENCES applications(app_id),
+
+                CHECK (
+                    status IN ('PENDING', 'APPROVED', 'REJECTED')
+                )
+            )
+        """)
+
+        connection.commit()
+
+        print("Application access requests table created successfully!")
+
+    finally:
+        connection.close()
+
+
+def create_user_application_permissions_table():
+
+    connection = sqlite3.connect(DATABASE_PATH)
+
+    try:
+        cursor = connection.cursor()
+        cursor.execute("PRAGMA foreign_keys = ON")
+
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS user_application_permissions (
+                permission_id INTEGER PRIMARY KEY AUTOINCREMENT,
+
+                user_id INTEGER NOT NULL,
+                app_id INTEGER NOT NULL,
+
+                permission_status TEXT NOT NULL,
+
+                source TEXT NOT NULL,
+
+                updated_by TEXT NOT NULL,
+
+                reason TEXT,
+
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+
+                FOREIGN KEY (user_id)
+                    REFERENCES users(id)
+                    ON DELETE CASCADE,
+
+                FOREIGN KEY (app_id)
+                    REFERENCES applications(app_id),
+
+                UNIQUE(user_id, app_id),
+
+                CHECK (
+                    permission_status IN ('GRANTED', 'REVOKED')
+                )
+            )
+        """)
+
+        connection.commit()
+
+        print("User application permissions table created successfully!")
+
+    finally:
+        connection.close()
+
+        
+def submit_role_change_request(username, requested_role, reason):
+
+    connection = sqlite3.connect(DATABASE_PATH)
+
+    try:
+        cursor = connection.cursor()
+
+        # Find the user
+        cursor.execute("""
+            SELECT id, role
+            FROM users
+            WHERE username = ?
+        """, (username,))
+
+        user = cursor.fetchone()
+
+        if user is None:
+            return "user_not_found"
+
+        user_id, current_role = user
+
+        # Check whether the requested role exists
+        cursor.execute("""
+            SELECT role_id
+            FROM roles
+            WHERE role_name = ?
+        """, (requested_role,))
+
+        if cursor.fetchone() is None:
+            return "role_not_found"
+
+        if current_role == requested_role:
+            return "same_role"
+
+        # Prevent duplicate pending requests
+        cursor.execute("""
+            SELECT id
+            FROM role_change_requests
+            WHERE user_id = ?
+            AND status = 'PENDING'
+        """, (user_id,))
+
+        if cursor.fetchone() is not None:
+            return "pending_request_exists"
+
+        # Save the request
+        cursor.execute("""
+            INSERT INTO role_change_requests (
+                user_id,
+                current_role,
+                requested_role,
+                reason
+            )
+            VALUES (?, ?, ?, ?)
+        """, (
+            user_id,
+            current_role,
+            requested_role,
+            reason
+        ))
+
+        connection.commit()
+
+        return "success"
+
+    finally:
+        connection.close()
+
+
+def get_pending_role_change_requests():
+
+    connection = sqlite3.connect(DATABASE_PATH)
+    connection.row_factory = sqlite3.Row
+
+    try:
+        cursor = connection.cursor()
+
+        cursor.execute("""
+            SELECT
+                r.id,
+                r.user_id,
+                u.username,
+                u.full_name,
+                u.email,
+                r.current_role,
+                r.requested_role,
+                r.reason,
+                r.status,
+                r.requested_at
+            FROM role_change_requests r
+            JOIN users u ON r.user_id = u.id
+            WHERE r.status = 'PENDING'
+            ORDER BY r.requested_at ASC
+        """)
+
+        return [dict(row) for row in cursor.fetchall()]
+
+    finally:
+        connection.close()
+
+
+def review_role_change_request(
+    request_id,
+    admin_username,
+    status,
+    admin_note=None
+):
+
+    connection = sqlite3.connect(DATABASE_PATH)
+
+    try:
+        cursor = connection.cursor()
+
+        # Prevent simultaneous reviews of the same request
+        cursor.execute("BEGIN IMMEDIATE")
+
+        cursor.execute("""
+            SELECT
+                user_id,
+                current_role,
+                requested_role,
+                status
+            FROM role_change_requests
+            WHERE id = ?
+        """, (request_id,))
+
+        request = cursor.fetchone()
+
+        if request is None:
+            return "request_not_found"
+
+        user_id, current_role, requested_role, current_status = request
+
+        if current_status != "PENDING":
+            return "already_reviewed"
+
+        if status == "APPROVED":
+
+            # Confirm that the requested role still exists
+            cursor.execute("""
+                SELECT role_id
+                FROM roles
+                WHERE role_name = ?
+            """, (requested_role,))
+
+            if cursor.fetchone() is None:
+                return "role_not_found"
+
+            # Confirm the user's role has not changed meanwhile
+            cursor.execute("""
+                SELECT role
+                FROM users
+                WHERE id = ?
+            """, (user_id,))
+
+            user = cursor.fetchone()
+
+            if user is None:
+                return "user_not_found"
+
+            if user[0] != current_role:
+                return "role_changed"
+
+            # Prevent demoting the last administrator
+            if current_role == "admin" and requested_role != "admin":
+
+                cursor.execute("""
+                    SELECT COUNT(*)
+                    FROM users
+                    WHERE role = 'admin'
+                """)
+
+                admin_count = cursor.fetchone()[0]
+
+                if admin_count <= 1:
+                    return "last_admin"
+
+            # Apply the approved role change
+            cursor.execute("""
+                UPDATE users
+                SET role = ?
+                WHERE id = ?
+            """, (requested_role, user_id))
+
+        # Update the request status
+        cursor.execute("""
+            UPDATE role_change_requests
+            SET
+                status = ?,
+                reviewed_by = ?,
+                reviewed_at = CURRENT_TIMESTAMP,
+                admin_note = ?
+            WHERE id = ?
+            AND status = 'PENDING'
+        """, (
+            status,
+            admin_username,
+            admin_note,
+            request_id
+        ))
+
+        connection.commit()
+
+        return "success"
+
+    finally:
+        connection.close()
+
+def submit_application_access_request(username, app_name, reason):
+
+    connection = sqlite3.connect(DATABASE_PATH)
+
+    try:
+        cursor = connection.cursor()
+
+        # Find the user
+        cursor.execute("""
+            SELECT id
+            FROM users
+            WHERE username = ?
+        """, (username,))
+
+        user = cursor.fetchone()
+
+        if user is None:
+            return "user_not_found"
+
+        user_id = user[0]
+
+        # Find the application
+        cursor.execute("""
+            SELECT app_id
+            FROM applications
+            WHERE app_name = ?
+        """, (app_name,))
+
+        application = cursor.fetchone()
+
+        if application is None:
+            return "application_not_found"
+
+        app_id = application[0]
+
+        # Check whether access has already been approved
+        cursor.execute("""
+            SELECT id
+            FROM application_access_requests
+            WHERE user_id = ?
+            AND app_id = ?
+            AND status = 'APPROVED'
+        """, (user_id, app_id))
+
+        if cursor.fetchone():
+            return "already_has_access"
+
+        # Prevent duplicate pending requests
+        cursor.execute("""
+            SELECT id
+            FROM application_access_requests
+            WHERE user_id = ?
+            AND app_id = ?
+            AND status = 'PENDING'
+        """, (user_id, app_id))
+
+        if cursor.fetchone():
+            return "request_already_pending"
+
+        # Submit the request
+        cursor.execute("""
+            INSERT INTO application_access_requests
+            (user_id, app_id, reason)
+            VALUES (?, ?, ?)
+        """, (user_id, app_id, reason))
+
+        connection.commit()
+
+        return "success"
+
+    finally:
+        connection.close()
+
+
+def get_pending_application_access_requests():
+
+    connection = sqlite3.connect(DATABASE_PATH)
+    connection.row_factory = sqlite3.Row
+
+    try:
+        cursor = connection.cursor()
+
+        cursor.execute("""
+            SELECT
+                aar.id,
+                aar.user_id,
+                u.username,
+                u.full_name,
+                u.email,
+                a.app_name,
+                aar.reason,
+                aar.status,
+                aar.requested_at
+
+            FROM application_access_requests aar
+
+            JOIN users u
+                ON aar.user_id = u.id
+
+            JOIN applications a
+                ON aar.app_id = a.app_id
+
+            WHERE aar.status = 'PENDING'
+
+            ORDER BY aar.requested_at DESC
+        """)
+
+        return [dict(row) for row in cursor.fetchall()]
+
+    finally:
+        connection.close()
+
+
+
+def review_application_access_request(
+    request_id,
+    admin_username,
+    status,
+    admin_note=None
+):
+
+    connection = sqlite3.connect(DATABASE_PATH)
+
+    try:
+        cursor = connection.cursor()
+
+        # Prevent simultaneous reviews
+        cursor.execute("BEGIN IMMEDIATE")
+
+        # Get request details
+        cursor.execute("""
+            SELECT
+                status,
+                user_id,
+                app_id,
+                reason
+            FROM application_access_requests
+            WHERE id = ?
+        """, (request_id,))
+
+        request = cursor.fetchone()
+
+        if request is None:
+            return "request_not_found"
+
+        current_status, user_id, app_id, reason = request
+
+        if current_status != "PENDING":
+            return "already_reviewed"
+
+        # Update application request
+        cursor.execute("""
+            UPDATE application_access_requests
+            SET
+                status = ?,
+                reviewed_by = ?,
+                reviewed_at = CURRENT_TIMESTAMP,
+                admin_note = ?
+            WHERE id = ?
+            AND status = 'PENDING'
+        """, (
+            status,
+            admin_username,
+            admin_note,
+            request_id
+        ))
+
+        # Grant individual permission only after approval
+        if status == "APPROVED":
+
+            cursor.execute("""
+                INSERT INTO user_application_permissions (
+                    user_id,
+                    app_id,
+                    permission_status,
+                    source,
+                    updated_by,
+                    reason
+                )
+                VALUES (?, ?, 'GRANTED', 'REQUEST', ?, ?)
+
+                ON CONFLICT(user_id, app_id)
+                DO UPDATE SET
+                    permission_status = 'GRANTED',
+                    source = 'REQUEST',
+                    updated_by = excluded.updated_by,
+                    reason = excluded.reason,
+                    updated_at = CURRENT_TIMESTAMP
+            """, (
+                user_id,
+                app_id,
+                admin_username,
+                reason
+            ))
+
+        connection.commit()
+
+        return "success"
+
+    except Exception:
+        connection.rollback()
+        raise
+
+    finally:
+        connection.close()
+
+
 def seed_initial_roles():
 
     connection = sqlite3.connect(DATABASE_PATH)
@@ -1157,6 +1713,146 @@ def revoke_permission(role_name, app_name):
         connection.close()
 
 
+def get_user_application_permissions(username):
+
+    connection = sqlite3.connect(DATABASE_PATH)
+    connection.row_factory = sqlite3.Row
+
+    try:
+        cursor = connection.cursor()
+
+        cursor.execute("""
+            SELECT
+                applications.app_name,
+                user_application_permissions.permission_status,
+                user_application_permissions.source,
+                user_application_permissions.updated_by,
+                user_application_permissions.reason,
+                user_application_permissions.updated_at
+            FROM user_application_permissions
+            JOIN users
+                ON user_application_permissions.user_id = users.id
+            JOIN applications
+                ON user_application_permissions.app_id = applications.app_id
+            WHERE users.username = ?
+            ORDER BY applications.app_name
+        """, (username,))
+
+        return [dict(row) for row in cursor.fetchall()]
+
+    finally:
+        connection.close()
+
+
+def set_user_application_permission(
+    username,
+    app_name,
+    permission_status,
+    admin_username,
+    reason=None,
+    source="ADMIN"
+):
+
+    if permission_status not in ("GRANTED", "REVOKED"):
+        return False
+
+    connection = sqlite3.connect(DATABASE_PATH)
+
+    try:
+        cursor = connection.cursor()
+
+        cursor.execute("""
+            SELECT id FROM users
+            WHERE username = ?
+        """, (username,))
+
+        user = cursor.fetchone()
+
+        cursor.execute("""
+            SELECT app_id FROM applications
+            WHERE app_name = ?
+        """, (app_name,))
+
+        application = cursor.fetchone()
+
+        if user is None or application is None:
+            return False
+
+        cursor.execute("""
+            INSERT INTO user_application_permissions (
+                user_id,
+                app_id,
+                permission_status,
+                source,
+                updated_by,
+                reason
+            )
+            VALUES (?, ?, ?, ?, ?, ?)
+
+            ON CONFLICT(user_id, app_id)
+            DO UPDATE SET
+                permission_status = excluded.permission_status,
+                source = excluded.source,
+                updated_by = excluded.updated_by,
+                reason = excluded.reason,
+                updated_at = CURRENT_TIMESTAMP
+        """, (
+            user[0],
+            application[0],
+            permission_status,
+            source,
+            admin_username,
+            reason
+        ))
+
+        connection.commit()
+        return True
+
+    finally:
+        connection.close()
+
+
+def check_user_application_permission(
+    username,
+    role_name,
+    app_name
+):
+
+    connection = sqlite3.connect(DATABASE_PATH)
+
+    try:
+        cursor = connection.cursor()
+
+        cursor.execute("""
+            SELECT user_application_permissions.permission_status
+            FROM user_application_permissions
+            JOIN users
+                ON user_application_permissions.user_id = users.id
+            JOIN applications
+                ON user_application_permissions.app_id = applications.app_id
+            WHERE users.username = ?
+            AND applications.app_name = ?
+        """, (username, app_name))
+
+        individual_permission = cursor.fetchone()
+
+        # Individual REVOKED overrides role permission.
+        if individual_permission is not None:
+            if individual_permission[0] == "REVOKED":
+                return False
+
+            if individual_permission[0] == "GRANTED":
+                return True
+
+        # No individual override: use existing RBAC.
+        return check_application_permission(role_name, app_name)
+
+    finally:
+        connection.close()
+
+
+
+
 def get_all_applications():
 
     connection = sqlite3.connect(DATABASE_PATH)
@@ -1505,7 +2201,7 @@ def get_approved_password_reset_requests():
 
     finally:
         connection.close()
-        
+
 def approve_password_reset_request(request_id, admin_id, admin_note=None):
 
     connection = sqlite3.connect(DATABASE_PATH)

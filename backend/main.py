@@ -1,11 +1,14 @@
 
 import datetime
 import secrets
+import logging
+import time
 
 from email_service import (
     send_activation_email,
     send_password_reset_email
 )
+from fastapi import Request
 from fastapi import FastAPI, HTTPException, Depends
 from fastapi import UploadFile, File
 from pathlib import Path
@@ -26,6 +29,11 @@ from schemas import (
     PermissionRequest,
     ApplicationCreate,
     UserRoleUpdate,
+    RoleChangeRequest,
+    RoleChangeReview,
+    ApplicationAccessRequest,
+    ApplicationAccessReview,
+    UserApplicationPermissionUpdate,
     UserCreate,
     SystemSettings,
     ActivationRequest
@@ -45,6 +53,15 @@ from database import (
     get_pending_password_reset_requests,
     activate_user_with_token,
     create_rbac_tables,
+    create_role_change_requests_table,
+    create_application_access_requests_table,
+    create_user_application_permissions_table,
+    submit_application_access_request,
+    get_pending_application_access_requests,
+    review_application_access_request,
+    submit_role_change_request,
+    get_pending_role_change_requests,
+    review_role_change_request,
     seed_initial_roles,
     seed_initial_applications,
     seed_initial_permissions,
@@ -54,6 +71,9 @@ from database import (
     get_network_flow_logs,
     get_user_by_username,
     check_application_permission,
+    get_user_application_permissions,
+    set_user_application_permission,
+    check_user_application_permission,
     get_all_roles,
     create_role,
     grant_permission,
@@ -233,6 +253,9 @@ create_activation_tokens_table(),
 create_password_reset_requests_table()
 create_password_reset_tokens_table()
 create_rbac_tables()
+create_role_change_requests_table()
+create_application_access_requests_table()
+create_user_application_permissions_table()
 create_settings_table()
 
 # Apply configured log retention
@@ -638,16 +661,35 @@ def get_users(current_user: dict = Depends(require_admin)):
 
 
 
+
 @app.post("/users")
 def admin_create_user(
     user: UserCreate,
     current_user: dict = Depends(require_admin)
 ):
-    # Step 1: Generate a temporary password internally
+    # Step 1: Validate requested applications before creating the user
+    available_applications = {
+        app["app_name"] for app in get_all_applications()
+    }
+
+    invalid_applications = (
+        set(user.applications) - available_applications
+    )
+
+    if invalid_applications:
+        raise HTTPException(
+            status_code=400,
+            detail={
+                "message": "Invalid application names",
+                "invalid_applications": sorted(invalid_applications)
+            }
+        )
+
+    # Step 2: Generate a temporary password internally
     temporary_password = secrets.token_urlsafe(32)
     temporary_password_hash = hash_password(temporary_password)
 
-    # Step 2: Create pending user account
+    # Step 3: Create pending user account
     user_id = create_pending_user(
         username=user.username,
         full_name=user.full_name,
@@ -664,7 +706,24 @@ def admin_create_user(
             detail="Username or email already exists, or role does not exist."
         )
 
-    # Step 3: Generate one-time activation token
+    # Step 4: Assign additional applications to the new user
+    for app_name in user.applications:
+        success = set_user_application_permission(
+            username=user.username,
+            app_name=app_name,
+            permission_status="GRANTED",
+            admin_username=current_user["sub"],
+            reason="Application assigned during user creation.",
+            source="USER_CREATION"
+        )
+
+        if not success:
+            raise HTTPException(
+                status_code=500,
+                detail=f"Failed to assign application: {app_name}"
+            )
+
+    # Step 5: Generate one-time activation token
     activation_token = generate_activation_token(user_id)
 
     if not activation_token:
@@ -673,13 +732,13 @@ def admin_create_user(
             detail="Activation token generation failed."
         )
 
-    # Step 4: Create activation link
+    # Step 6: Create activation link
     activation_link = (
         f"http://localhost:5173/activate-account"
         f"?token={activation_token}"
     )
 
-    # Step 5: Send activation email
+    # Step 7: Send activation email
     try:
         send_activation_email(
             receiver_email=user.email,
@@ -695,14 +754,14 @@ def admin_create_user(
             detail="Account created, but activation email could not be sent. Contact administrator."
         )
 
-    # Step 6: Return success response
+    # Step 8: Return success response
     return {
         "message": "User created and activation email sent successfully.",
         "username": user.username,
         "role": user.role,
-        "account_status": "PENDING_ACTIVATION"
+        "account_status": "PENDING_ACTIVATION",
+        "assigned_applications": user.applications
     }
-
 
 
 @app.get("/applications")
@@ -942,23 +1001,366 @@ def hello():
 
 
 
+
 @app.post("/access")
-def access(
+async def access(
     request: AccessRequest,
-    current_user: dict = Depends(require_admin)
+    http_request: Request,
+    current_user: dict = Depends(get_current_user)
 ):
-    if not check_application_permission(
-        current_user["role"],
-        request.app_name
-    ):
+    total_started = time.perf_counter()
+
+    username = current_user["sub"]
+    app_name = request.app_name.strip()
+
+    if not app_name:
         raise HTTPException(
-            status_code=403,
-            detail="You do not have permission to access this application"
+            status_code=400,
+            detail="Application name is required."
         )
+
+    # -----------------------------------------------------
+    # 1. APPLICATION AUTHORIZATION
+    # -----------------------------------------------------
+
+    # Admin has direct access to all applications.
+    # Other users follow individual permission + RBAC rules.
+
+    if current_user["role"] != "admin":
+
+        permission_granted = timed_sync(
+            "permission",
+            check_user_application_permission,
+            username,
+            current_user["role"],
+            app_name
+        )
+
+        if not permission_granted:
+            raise HTTPException(
+                status_code=403,
+                detail=(
+                    "You do not have permission "
+                    "to access this application."
+                )
+            )
+
+    # -----------------------------------------------------
+    # 2. EXTRACT BROWSER ENVIRONMENT
+    # -----------------------------------------------------
+
+    try:
+        device_info = get_device_context_data(
+            request.device_info
+        )
+
+    except (AttributeError, ValueError) as exc:
+        raise HTTPException(
+            status_code=422,
+            detail=str(exc)
+        )
+
+    context_key = generate_context_key(
+        device_info
+    )
+
+    # -----------------------------------------------------
+    # 3. IDENTIFY CLIENT IP
+    # -----------------------------------------------------
+
+    try:
+        client_ip = await timed_async(
+            "client_ip",
+            resolve_client_ip(http_request)
+        )
+
+    except IPReputationUnavailable as exc:
+        logging.warning(
+            "Client IP resolution failed: %s",
+            exc
+        )
+
+        raise HTTPException(
+            status_code=503,
+            detail={
+                "status": "client_ip_unavailable",
+                "message": str(exc)
+            }
+        )
+
+    # -----------------------------------------------------
+    # 4. LOOK UP EXISTING ENVIRONMENT
+    # -----------------------------------------------------
+
+    existing_context = timed_sync(
+        "context_lookup",
+        get_user_access_context,
+        username,
+        context_key
+    )
+
+    # -----------------------------------------------------
+    # 5. REUSE VALID ML RISK ONLY
+    # -----------------------------------------------------
+
+    if (
+        assessment_is_valid(existing_context)
+        and existing_context.get("last_ip_address") == client_ip
+    ):
+
+        logging.info(
+            "Reusing valid ML risk for %s",
+            username
+        )
+
+        try:
+
+            # Only ML risk is reused.
+            ml_risk = validate_score(
+                existing_context.get("ml_risk"),
+                "ML risk"
+            )
+
+            # Recalculate device trust.
+            device_trust, device_trust_source = (
+                calculate_device_trust(
+                    username,
+                    device_info
+                )
+            )
+
+            # Recalculate user trust.
+            user_trust = timed_sync(
+                "user_trust",
+                calculate_user_trust,
+                username
+            )
+
+            user_trust = validate_score(
+                user_trust,
+                "user trust"
+            )
+
+            # Recalculate IP reputation.
+            ip_result = await timed_async(
+                "ip_reputation",
+                calculate_ip_reputation(client_ip)
+            )
+
+            if not isinstance(ip_result, dict):
+                raise ValueError(
+                    "Invalid IP reputation result."
+                )
+
+            ip_reputation = validate_score(
+                ip_result.get("ip_reputation"),
+                "IP reputation"
+            )
+
+            # Reconstruct probability from stored ML risk.
+            attack_probability = ml_risk / 100.0
+
+            prediction = (
+                "ATTACK"
+                if attack_probability >= 0.5
+                else "BENIGN"
+            )
+
+            # Recalculate final trust.
+            trust_result = timed_sync(
+                "final_trust_calculation",
+                calculate_trust_score,
+                user_trust=user_trust,
+                device_trust=device_trust,
+                ip_reputation=ip_reputation,
+                ml_risk=ml_risk
+            )
+
+            if not isinstance(trust_result, dict):
+                raise ValueError(
+                    "Final trust calculation failed."
+                )
+
+            trust_score = validate_score(
+                trust_result.get("trust_score"),
+                "final trust"
+            )
+
+            # Recalculate access decision.
+            decision = timed_sync(
+                "access_decision",
+                make_decision,
+                trust_score
+            )
+
+            decision = str(decision).upper()
+
+            if decision not in ("ALLOW", "REVIEW", "BLOCK"):
+                raise ValueError(
+                    "Invalid access decision."
+                )
+
+            # Save newly calculated values in audit history.
+            timed_sync(
+                "save_access_log",
+                save_access_log,
+                username=username,
+                device=get_assessment_device_label(device_info),
+                user_trust=user_trust,
+                device_trust=device_trust,
+                ip_reputation=ip_reputation,
+                ml_risk=ml_risk,
+                attack_probability=attack_probability,
+                prediction=prediction,
+                trust_score=trust_score,
+                decision=decision,
+                ip_address=client_ip
+            )
+
+            logging.info(
+                "[ACCESS TIMING] TOTAL: %.3f seconds",
+                time.perf_counter() - total_started
+            )
+
+            return {
+                "username": username,
+                "device": get_assessment_device_label(device_info),
+                "application": app_name,
+                "client_ip": client_ip,
+
+                "assessment_source": "cached_ml_risk",
+                "assessment_validity": "valid",
+
+                "ml_assessment": {
+                    "ml_risk": ml_risk,
+                    "attack_probability": attack_probability,
+                    "prediction": prediction
+                },
+
+                "user_assessment": {
+                    "user_trust": user_trust
+                },
+
+                "device_assessment": {
+                    "device_trust": device_trust,
+                    "device_trust_source": device_trust_source
+                },
+
+                "ip_assessment": ip_result,
+
+                "trust_assessment": trust_result,
+
+                "decision": decision
+            }
+
+        except IPReputationUnavailable as exc:
+            raise HTTPException(
+                status_code=503,
+                detail={
+                    "status": "ip_reputation_unavailable",
+                    "message": str(exc)
+                }
+            )
+
+        except (TypeError, ValueError) as exc:
+            logging.exception(
+                "Cached ML risk assessment failed for %s",
+                username
+            )
+
+            raise HTTPException(
+                status_code=422,
+                detail=str(exc)
+            )
+
+    # -----------------------------------------------------
+    # 6. FRESH ASSESSMENT REQUIRED
+    # -----------------------------------------------------
+
+    try:
+        assessment_result = await perform_security_assessment(
+            username=username,
+            device_info=device_info,
+            client_ip=client_ip,
+            application=app_name,
+            existing_context=existing_context
+        )
+
+    except ConnectionError as exc:
+        logging.warning(
+            "Endpoint agent unavailable for %s: %s",
+            username,
+            exc
+        )
+
+        raise HTTPException(
+            status_code=503,
+            detail={
+                "status": "agent_unavailable",
+                "message": str(exc)
+            }
+        )
+
+    except TimeoutError:
+        raise HTTPException(
+            status_code=504,
+            detail="Endpoint network assessment timed out."
+        )
+
+    except IPReputationUnavailable as exc:
+        raise HTTPException(
+            status_code=503,
+            detail={
+                "status": "ip_reputation_unavailable",
+                "message": str(exc)
+            }
+        )
+
+    except (ValueError, TypeError) as exc:
+        logging.exception(
+            "Security assessment validation failed for %s",
+            username
+        )
+
+        raise HTTPException(
+            status_code=422,
+            detail=str(exc)
+        )
+
+    except Exception:
+        logging.exception(
+            "Security assessment failed for %s",
+            username
+        )
+
+        raise HTTPException(
+            status_code=503,
+            detail="Unable to complete security assessment."
+        )
+
+    # -----------------------------------------------------
+    # 7. RETURN ACCESS DECISION
+    # -----------------------------------------------------
+
+    logging.info(
+        "[ACCESS TIMING] TOTAL: %.3f seconds",
+        datetime.time.perf_counter() - total_started
+    )
+
+    return {
+        **assessment_result,
+        "assessment_source": "fresh",
+        "assessment_validity": (
+            "24_hours"
+            if assessment_result["context_saved"]
+            else "not_cached"
+        )
+    }
+
 
     # Get the 70 network features from the request
     features = request.network_features
-
+    
     # Check that exactly 70 features were provided
     if len(features) != len(feature_columns):
         raise HTTPException(
@@ -1138,6 +1540,241 @@ def change_user_role(
         "message": f"Role of {username} updated successfully",
         "new_role": request.role_name
     }
+
+@app.post("/role-change-requests")
+def create_role_change_request(
+    request: RoleChangeRequest,
+    current_user: dict = Depends(get_current_user)
+):
+    result = submit_role_change_request(
+        current_user["sub"],
+        request.requested_role,
+        request.reason
+    )
+
+    if result == "user_not_found":
+        raise HTTPException(status_code=404, detail="User not found")
+
+    if result == "role_not_found":
+        raise HTTPException(status_code=404, detail="Requested role not found")
+
+    if result == "same_role":
+        raise HTTPException(status_code=400, detail="You already have this role")
+
+    if result == "pending_request_exists":
+        raise HTTPException(
+            status_code=409,
+            detail="You already have a pending role change request"
+        )
+
+    return {
+        "message": "Role change request submitted successfully",
+        "status": "PENDING"
+    }
+
+
+@app.get("/admin/role-change-requests")
+def get_role_change_requests(
+    current_user: dict = Depends(require_admin)
+):
+    requests = get_pending_role_change_requests()
+
+    return {
+        "total_requests": len(requests),
+        "requests": requests
+    }
+
+
+@app.put("/admin/role-change-requests/{request_id}")
+def review_role_change_request_api(
+    request_id: int,
+    request: RoleChangeReview,
+    current_user: dict = Depends(require_admin)
+):
+    if request.status not in ["APPROVED", "REJECTED"]:
+        raise HTTPException(
+            status_code=400,
+            detail="Status must be APPROVED or REJECTED"
+        )
+
+    result = review_role_change_request(
+        request_id,
+        current_user["sub"],
+        request.status,
+        request.admin_note
+    )
+
+    if result == "request_not_found":
+        raise HTTPException(status_code=404, detail="Request not found")
+
+    if result == "already_reviewed":
+        raise HTTPException(status_code=409, detail="Request already reviewed")
+
+    if result == "role_not_found":
+        raise HTTPException(status_code=404, detail="Requested role not found")
+
+    if result == "user_not_found":
+        raise HTTPException(status_code=404, detail="User not found")
+
+    if result == "role_changed":
+        raise HTTPException(
+            status_code=409,
+            detail="User's role changed after this request was submitted"
+        )
+
+    if result == "last_admin":
+        raise HTTPException(
+            status_code=403,
+            detail="Cannot demote the last admin"
+        )
+
+    return {
+        "message": f"Role change request {request.status.lower()} successfully",
+        "status": request.status
+    }
+
+@app.post("/application-access-requests")
+def create_application_access_request(
+    request: ApplicationAccessRequest,
+    current_user: dict = Depends(get_current_user)
+):
+    result = submit_application_access_request(
+        current_user["sub"],
+        request.app_name,
+        request.reason
+    )
+
+    if result == "user_not_found":
+        raise HTTPException(status_code=404, detail="User not found")
+
+    if result == "application_not_found":
+        raise HTTPException(
+            status_code=404,
+            detail="Application not found"
+        )
+
+    if result == "already_has_access":
+        raise HTTPException(
+            status_code=409,
+            detail="You already have approved access to this application"
+        )
+
+    if result == "request_already_pending":
+        raise HTTPException(
+            status_code=409,
+            detail="You already have a pending request for this application"
+        )
+
+    return {
+        "message": "Application access request submitted successfully",
+        "status": "PENDING"
+    }
+
+
+@app.get("/admin/application-access-requests")
+def get_application_access_requests(
+    current_user: dict = Depends(require_admin)
+):
+    requests = get_pending_application_access_requests()
+
+    return {
+        "total_requests": len(requests),
+        "requests": requests
+    }
+
+
+@app.put("/admin/application-access-requests/{request_id}")
+def review_application_access_request_api(
+    request_id: int,
+    request: ApplicationAccessReview,
+    current_user: dict = Depends(require_admin)
+):
+    if request.status not in ["APPROVED", "REJECTED"]:
+        raise HTTPException(
+            status_code=400,
+            detail="Status must be APPROVED or REJECTED"
+        )
+
+    result = review_application_access_request(
+        request_id,
+        current_user["sub"],
+        request.status,
+        request.admin_note
+    )
+
+    if result == "request_not_found":
+        raise HTTPException(
+            status_code=404,
+            detail="Request not found"
+        )
+
+    if result == "already_reviewed":
+        raise HTTPException(
+            status_code=409,
+            detail="Request already reviewed"
+        )
+
+    return {
+        "message": f"Application access request {request.status.lower()} successfully",
+        "status": request.status
+    }
+
+@app.get("/admin/users/{username}/application-permissions")
+def admin_get_user_application_permissions(
+    username: str,
+    current_user: dict = Depends(require_admin)
+):
+    permissions = get_user_application_permissions(username)
+
+    # Verify that the user exists.
+    if get_user_by_username(username) is None:
+        raise HTTPException(
+            status_code=404,
+            detail="User not found"
+        )
+
+    return {
+        "username": username,
+        "total_permissions": len(permissions),
+        "permissions": permissions
+    }
+
+
+@app.put("/admin/users/{username}/application-permissions")
+def admin_update_user_application_permission(
+    username: str,
+    request: UserApplicationPermissionUpdate,
+    current_user: dict = Depends(require_admin)
+):
+    if request.permission_status not in ["GRANTED", "REVOKED"]:
+        raise HTTPException(
+            status_code=400,
+            detail="Permission status must be GRANTED or REVOKED"
+        )
+
+    success = set_user_application_permission(
+        username=username,
+        app_name=request.app_name,
+        permission_status=request.permission_status,
+        admin_username=current_user["sub"],
+        reason=request.reason,
+        source="ADMIN"
+    )
+
+    if not success:
+        raise HTTPException(
+            status_code=404,
+            detail="User or application not found"
+        )
+
+    return {
+        "message": f"Application permission {request.permission_status.lower()} successfully",
+        "username": username,
+        "app_name": request.app_name,
+        "permission_status": request.permission_status,
+        "updated_by": current_user["sub"]
+    }
+
 
 
 @app.put("/users/{old_username}/rename")

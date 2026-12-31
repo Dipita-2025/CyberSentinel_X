@@ -33,6 +33,43 @@ class ApplicationCreate(BaseModel):
 class UserRoleUpdate(BaseModel):
     role_name: str
 
+
+class RoleChangeRequest(BaseModel):
+    requested_role: str
+    reason: str = Field(min_length=5, max_length=500)
+
+class ApplicationAccessRequest(BaseModel):
+    app_name: str
+    reason: str = Field(min_length=5, max_length=500)
+
+
+class ApplicationAccessReview(BaseModel):
+    status: str
+    admin_note: str | None = None
+
+
+class UserApplicationPermissionUpdate(BaseModel):
+    app_name: str = Field(min_length=2, max_length=100)
+    permission_status: str
+    reason: str | None = Field(default=None, max_length=500)
+
+    @classmethod
+    def validate_permission_status(cls, value):
+        if value not in ("GRANTED", "REVOKED"):
+            raise ValueError("Status must be GRANTED or REVOKED")
+        return value
+
+    from pydantic import field_validator
+
+    _validate_status = field_validator("permission_status")(
+        validate_permission_status
+    )
+
+class RoleChangeReview(BaseModel):
+    status: str
+    admin_note: str | None = None
+
+
 class UserCreate(BaseModel):
     username: str = Field(min_length=3, max_length=50)
     full_name: str = Field(min_length=2, max_length=100)
@@ -40,7 +77,7 @@ class UserCreate(BaseModel):
     role: str = "employee"
     phone: str | None = None
     department: str | None = None
-
+    applications: List[str] = Field(default_factory=list)
 
 class SystemSettings(BaseModel):
     platformName: str = Field(min_length=1, max_length=100)

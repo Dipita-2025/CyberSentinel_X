@@ -39,6 +39,16 @@ const getMyApplications = async () => {
   return response.data;
 };
 
+// Submit an employee application access request
+const requestApplicationAccess = async (requestData) => {
+  const response = await api.post(
+    "/application-access-requests",
+    requestData
+  );
+
+  return response.data;
+};
+
 // Submit an employee password reset request
 const requestPasswordReset = async (requestData) => {
   const response = await api.post(
@@ -67,6 +77,7 @@ const authService = {
   login,
   getCurrentUser,
   getMyApplications,
+  requestApplicationAccess,
   requestPasswordReset,
   resetPassword,
   logout,

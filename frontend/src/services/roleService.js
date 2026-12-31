@@ -6,6 +6,15 @@ const roleService = {
     return response.data;
   },
 
+  // Submit an employee role change request
+  requestRoleChange: async (requestData) => {
+    const response = await api.post(
+      "/role-change-requests",
+      requestData
+    );
+    return response.data;
+  },
+
   createRole: async (roleData) => {
     const response = await api.post("/roles", roleData);
     return response.data;
