@@ -4,6 +4,7 @@ import { AppWindow } from "lucide-react";
 
 import { authService } from "../../services";
 import { EmptyState } from "../../components/ui";
+import { RequestAccessButton } from "../../features/applications/components";
 import { showNotification } from "../../Store/Slice/notificationSlice";
 
 const DeveloperApplications = () => {
@@ -19,13 +20,14 @@ const DeveloperApplications = () => {
 
         const data = await authService.getMyApplications();
         setApplications(data.applications || []);
-      } catch (err) {
+      } catch (error) {
         dispatch(
           showNotification({
             message:
-              err.response?.data?.detail ||
+              error.response?.data?.detail ||
               "Unable to load developer applications.",
             type: "error",
+            category: "system",
           }),
         );
       } finally {
@@ -42,8 +44,6 @@ const DeveloperApplications = () => {
 
   return (
     <div className="space-y-6">
-      
-
       {applications.length === 0 ? (
         <EmptyState
           title="No applications available"
@@ -54,19 +54,25 @@ const DeveloperApplications = () => {
           {applications.map((app, index) => (
             <div
               key={`${app}-${index}`}
-              className="card-base flex items-center gap-3 p-4"
+              className="card-base flex flex-col p-4"
             >
-              <div className="flex size-11 shrink-0 items-center justify-center rounded-xl bg-accent-light/10 text-accent-light">
-                <AppWindow size={21} />
+              <div className="flex items-center gap-3">
+                <div className="flex size-11 shrink-0 items-center justify-center rounded-xl bg-accent-light/10 text-accent-light">
+                  <AppWindow size={21} />
+                </div>
+
+                <div className="min-w-0">
+                  <h3 className="truncate text-sm font-semibold text-primary-text">
+                    {app}
+                  </h3>
+
+                  <p className="mt-1 text-xs text-allow">
+                    Application Assigned
+                  </p>
+                </div>
               </div>
 
-              <div className="min-w-0">
-                <h3 className="truncate text-sm font-semibold text-primary-text">
-                  {app}
-                </h3>
-
-                <p className="mt-1 text-xs text-allow">Access Available</p>
-              </div>
+              <RequestAccessButton appName={app} />
             </div>
           ))}
         </div>

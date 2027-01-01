@@ -14,15 +14,37 @@ const authSlice = createSlice({
 
   reducers: {
     setCredentials: (state, action) => {
-      state.user = action.payload.user;
+      const user = action.payload.user;
+
+      state.user = {
+        username: user?.username || "",
+        full_name: user?.full_name || "",
+        email: user?.email || "",
+        phone: user?.phone || "",
+        department: user?.department || "",
+        role: user?.role || "",
+        is_active: user?.is_active ?? null,
+        created_at: user?.created_at || null,
+        agent_device_id: user?.agent_device_id || null,
+      };
+
       state.permissions = action.payload.permissions ?? [];
       state.isAuthenticated = true;
       state.status = "succeeded";
       state.error = null;
     },
 
+    updateUser: (state, action) => {
+      if (state.user) {
+        state.user = {
+          ...state.user,
+          ...action.payload,
+        };
+      }
+    },
+
     setPermissions: (state, action) => {
-      state.permissions = action.payload;
+      state.permissions = action.payload ?? [];
     },
 
     setAuthStatus: (state, action) => {
@@ -50,6 +72,7 @@ const authSlice = createSlice({
 
 export const {
   setCredentials,
+  updateUser,
   setPermissions,
   setAuthStatus,
   setAuthError,

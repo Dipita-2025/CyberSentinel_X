@@ -1,4 +1,3 @@
-
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useDispatch } from "react-redux";
 import { jsPDF } from "jspdf";
@@ -43,9 +42,7 @@ const formatDate = (value) => {
 
   const date = new Date(value);
 
-  return Number.isNaN(date.getTime())
-    ? String(value)
-    : date.toLocaleString();
+  return Number.isNaN(date.getTime()) ? String(value) : date.toLocaleString();
 };
 
 const numericValues = (logs, field) =>
@@ -72,8 +69,7 @@ const groupByField = (logs, field) => {
     .sort((a, b) => b.count - a.count);
 };
 
-const getDecision = (log) =>
-  String(log.decision || "UNKNOWN").toUpperCase();
+const getDecision = (log) => String(log.decision || "UNKNOWN").toUpperCase();
 
 const getRiskLevel = (value) => {
   const risk = Number(value);
@@ -207,9 +203,7 @@ const generateSecurityReport = (logs, stats) => {
         currentY = 20;
       }
 
-      const percentage = total
-        ? (entry.count / total) * 100
-        : 0;
+      const percentage = total ? (entry.count / total) * 100 : 0;
 
       doc.setFont("helvetica", "normal");
       doc.setFontSize(9);
@@ -218,7 +212,7 @@ const generateSecurityReport = (logs, stats) => {
       doc.text(
         `${entry.name}: ${entry.count} (${percentage.toFixed(1)}%)`,
         margin,
-        currentY
+        currentY,
       );
 
       const barY = currentY + 3;
@@ -236,7 +230,7 @@ const generateSecurityReport = (logs, stats) => {
           3,
           1,
           1,
-          "F"
+          "F",
         );
       }
 
@@ -274,30 +268,18 @@ const generateSecurityReport = (logs, stats) => {
   doc.setFontSize(11);
   doc.setTextColor(203, 213, 225);
 
-  doc.text(
-    "Comprehensive Access Security and Threat Analysis",
-    margin,
-    110
-  );
+  doc.text("Comprehensive Access Security and Threat Analysis", margin, 110);
 
   doc.setFontSize(10);
 
-  doc.text(
-    `Generated: ${generatedAt.toLocaleString()}`,
-    margin,
-    135
-  );
+  doc.text(`Generated: ${generatedAt.toLocaleString()}`, margin, 135);
 
-  doc.text(
-    `Total Access Assessments: ${stats.total}`,
-    margin,
-    145
-  );
+  doc.text(`Total Access Assessments: ${stats.total}`, margin, 145);
 
   doc.text(
     "Report Source: CyberSentinel Access Assessment Records",
     margin,
-    155
+    155,
   );
 
   doc.setFontSize(9);
@@ -306,7 +288,7 @@ const generateSecurityReport = (logs, stats) => {
   doc.text(
     "Confidential - Internal Security Assessment",
     margin,
-    pageHeight - 20
+    pageHeight - 20,
   );
 
   // -------------------------------------------------------
@@ -317,7 +299,7 @@ const generateSecurityReport = (logs, stats) => {
 
   addPageHeading(
     "1. Executive Summary",
-    "Overview of recorded security assessments"
+    "Overview of recorded security assessments",
   );
 
   addMetric("Total access assessments", stats.total);
@@ -325,10 +307,7 @@ const generateSecurityReport = (logs, stats) => {
   addMetric("Requests requiring review", stats.review);
   addMetric("Blocked requests", stats.blocked);
   addMetric("High ML risk assessments", stats.highRisk);
-  addMetric(
-    "Average trust score",
-    stats.averageTrust.toFixed(2)
-  );
+  addMetric("Average trust score", stats.averageTrust.toFixed(2));
 
   currentY += 5;
 
@@ -348,15 +327,12 @@ const generateSecurityReport = (logs, stats) => {
       ["Allow rate", `${allowedPercentage}%`],
       ["Block rate", `${blockedPercentage}%`],
       ["Average ML risk", stats.averageMLRisk.toFixed(2)],
-      [
-        "Average attack probability",
-        stats.averageAttackProbability.toFixed(4),
-      ],
+      ["Average attack probability", stats.averageAttackProbability.toFixed(4)],
       ["Unique users", stats.uniqueUsers],
       ["Unique devices", stats.uniqueDevices],
       ["Unique IP addresses", stats.uniqueIPs],
       ["Applications identified", stats.uniqueApplications],
-    ]
+    ],
   );
 
   // -------------------------------------------------------
@@ -367,7 +343,7 @@ const generateSecurityReport = (logs, stats) => {
 
   addPageHeading(
     "2. Access Decision Analysis",
-    "Distribution of security access decisions"
+    "Distribution of security access decisions",
   );
 
   addDistribution(
@@ -378,7 +354,7 @@ const generateSecurityReport = (logs, stats) => {
       { name: "BLOCK", count: stats.blocked },
       { name: "UNKNOWN", count: stats.unknown },
     ],
-    stats.total
+    stats.total,
   );
 
   addSectionHeading("Decision Details");
@@ -390,7 +366,7 @@ const generateSecurityReport = (logs, stats) => {
       ["REVIEW", stats.review, `${stats.reviewPercent}%`],
       ["BLOCK", stats.blocked, `${stats.blockedPercent}%`],
       ["UNKNOWN", stats.unknown, `${stats.unknownPercent}%`],
-    ]
+    ],
   );
 
   // -------------------------------------------------------
@@ -401,13 +377,13 @@ const generateSecurityReport = (logs, stats) => {
 
   addPageHeading(
     "3. Machine Learning Security Analysis",
-    "ML risk scores and prediction distribution"
+    "ML risk scores and prediction distribution",
   );
 
   addMetric("Average ML risk", stats.averageMLRisk.toFixed(2));
   addMetric(
     "Average attack probability",
-    stats.averageAttackProbability.toFixed(4)
+    stats.averageAttackProbability.toFixed(4),
   );
 
   addDistribution(
@@ -418,17 +394,14 @@ const generateSecurityReport = (logs, stats) => {
       { name: "LOW", count: stats.lowRisk },
       { name: "UNKNOWN", count: stats.unknownRisk },
     ],
-    stats.total
+    stats.total,
   );
 
   addSectionHeading("Prediction Distribution");
 
   addTable(
     ["Prediction", "Assessments"],
-    stats.predictions.map((item) => [
-      item.name,
-      item.count,
-    ])
+    stats.predictions.map((item) => [item.name, item.count]),
   );
 
   // -------------------------------------------------------
@@ -439,7 +412,7 @@ const generateSecurityReport = (logs, stats) => {
 
   addPageHeading(
     "4. Trust Assessment Analysis",
-    "User, device, IP reputation and final trust information"
+    "User, device, IP reputation and final trust information",
   );
 
   addTable(
@@ -449,7 +422,7 @@ const generateSecurityReport = (logs, stats) => {
       ["Device Trust", stats.averageDeviceTrust.toFixed(2)],
       ["IP Reputation", stats.averageIPReputation.toFixed(2)],
       ["Final Trust Score", stats.averageTrust.toFixed(2)],
-    ]
+    ],
   );
 
   addSectionHeading("Trust Score Classification");
@@ -461,7 +434,7 @@ const generateSecurityReport = (logs, stats) => {
       ["MEDIUM", "50 - 79.99", stats.mediumTrust],
       ["LOW", "Below 50", stats.lowTrust],
       ["UNKNOWN", "Unavailable", stats.unknownTrust],
-    ]
+    ],
   );
 
   // -------------------------------------------------------
@@ -472,7 +445,7 @@ const generateSecurityReport = (logs, stats) => {
 
   addPageHeading(
     "5. Threat Analysis",
-    "Suspicious activity and security assessment findings"
+    "Suspicious activity and security assessment findings",
   );
 
   addMetric("High ML risk assessments", stats.highRisk);
@@ -496,7 +469,7 @@ const generateSecurityReport = (logs, stats) => {
     ["Username", "Device", "IP Address", "ML Risk", "Decision", "Timestamp"],
     highRiskRows.length
       ? highRiskRows
-      : [["No high-risk assessments found.", "", "", "", "", ""]]
+      : [["No high-risk assessments found.", "", "", "", "", ""]],
   );
 
   // -------------------------------------------------------
@@ -507,15 +480,12 @@ const generateSecurityReport = (logs, stats) => {
 
   addPageHeading(
     "6. User Activity Analysis",
-    "Access activity grouped by username"
+    "Access activity grouped by username",
   );
 
   addTable(
     ["Username", "Access Assessments"],
-    stats.users.map((item) => [
-      item.name,
-      item.count,
-    ])
+    stats.users.map((item) => [item.name, item.count]),
   );
 
   // -------------------------------------------------------
@@ -526,15 +496,12 @@ const generateSecurityReport = (logs, stats) => {
 
   addPageHeading(
     "7. Device Activity Analysis",
-    "Access activity grouped by device"
+    "Access activity grouped by device",
   );
 
   addTable(
     ["Device", "Access Assessments"],
-    stats.devices.map((item) => [
-      item.name,
-      item.count,
-    ])
+    stats.devices.map((item) => [item.name, item.count]),
   );
 
   // -------------------------------------------------------
@@ -545,15 +512,12 @@ const generateSecurityReport = (logs, stats) => {
 
   addPageHeading(
     "8. IP Address Analysis",
-    "Access activity grouped by source IP address"
+    "Access activity grouped by source IP address",
   );
 
   addTable(
     ["IP Address", "Access Assessments"],
-    stats.ips.map((item) => [
-      item.name,
-      item.count,
-    ])
+    stats.ips.map((item) => [item.name, item.count]),
   );
 
   // -------------------------------------------------------
@@ -564,17 +528,14 @@ const generateSecurityReport = (logs, stats) => {
 
   addPageHeading(
     "9. Application Activity Analysis",
-    "Application-wise access activity where application data is available"
+    "Application-wise access activity where application data is available",
   );
 
   addTable(
     ["Application", "Access Assessments"],
     stats.applications.length
-      ? stats.applications.map((item) => [
-          item.name,
-          item.count,
-        ])
-      : [["Application information unavailable", "0"]]
+      ? stats.applications.map((item) => [item.name, item.count])
+      : [["Application information unavailable", "0"]],
   );
 
   // -------------------------------------------------------
@@ -585,14 +546,11 @@ const generateSecurityReport = (logs, stats) => {
 
   addPageHeading(
     "10. Complete Access Assessment Records",
-    `Detailed appendix containing all ${logs.length} retrieved records`
+    `Detailed appendix containing all ${logs.length} retrieved records`,
   );
 
   if (!logs.length) {
-    addTable(
-      ["Information"],
-      [["No access assessment records available."]]
-    );
+    addTable(["Information"], [["No access assessment records available."]]);
   }
 
   logs.forEach((log, index) => {
@@ -605,11 +563,7 @@ const generateSecurityReport = (logs, stats) => {
     doc.setFontSize(10);
     doc.setTextColor(...colors.primary);
 
-    doc.text(
-      `Assessment Record ${index + 1}`,
-      margin,
-      currentY
-    );
+    doc.text(`Assessment Record ${index + 1}`, margin, currentY);
 
     currentY += 5;
 
@@ -620,15 +574,13 @@ const generateSecurityReport = (logs, stats) => {
 
     addTable(
       ["Field", "Recorded Value"],
-      entries.length
-        ? entries
-        : [["Information", "No fields available"]],
+      entries.length ? entries : [["Information", "No fields available"]],
       {
         columnStyles: {
           0: { cellWidth: 45, fontStyle: "bold" },
           1: { cellWidth: "auto" },
         },
-      }
+      },
     );
   });
 
@@ -649,24 +601,19 @@ const generateSecurityReport = (logs, stats) => {
 
     doc.setDrawColor(226, 232, 240);
 
-    doc.line(
-      margin,
-      pageHeight - 13,
-      pageWidth - margin,
-      pageHeight - 13
-    );
+    doc.line(margin, pageHeight - 13, pageWidth - margin, pageHeight - 13);
 
     doc.text(
       "CyberSentinel | Confidential Security Assessment",
       margin,
-      pageHeight - 8
+      pageHeight - 8,
     );
 
     doc.text(
       `Page ${page} of ${totalPages}`,
       pageWidth - margin,
       pageHeight - 8,
-      { align: "right" }
+      { align: "right" },
     );
   }
 
@@ -715,14 +662,14 @@ const AnalystReports = () => {
             message:
               error.response?.data?.detail ||
               "Failed to load security report data.",
-          })
+          }),
         );
       } finally {
         setLoading(false);
         setRefreshing(false);
       }
     },
-    [dispatch]
+    [dispatch],
   );
 
   useEffect(() => {
@@ -736,17 +683,11 @@ const AnalystReports = () => {
   const reportStats = useMemo(() => {
     const total = logs.length;
 
-    const allowed = logs.filter(
-      (log) => getDecision(log) === "ALLOW"
-    ).length;
+    const allowed = logs.filter((log) => getDecision(log) === "ALLOW").length;
 
-    const review = logs.filter(
-      (log) => getDecision(log) === "REVIEW"
-    ).length;
+    const review = logs.filter((log) => getDecision(log) === "REVIEW").length;
 
-    const blocked = logs.filter(
-      (log) => getDecision(log) === "BLOCK"
-    ).length;
+    const blocked = logs.filter((log) => getDecision(log) === "BLOCK").length;
 
     const unknown = total - allowed - review - blocked;
 
@@ -759,33 +700,29 @@ const AnalystReports = () => {
     const ipReputationValues = numericValues(logs, "ip_reputation");
 
     const highRisk = logs.filter(
-      (log) => getRiskLevel(log.ml_risk) === "HIGH"
+      (log) => getRiskLevel(log.ml_risk) === "HIGH",
     ).length;
 
     const mediumRisk = logs.filter(
-      (log) => getRiskLevel(log.ml_risk) === "MEDIUM"
+      (log) => getRiskLevel(log.ml_risk) === "MEDIUM",
     ).length;
 
     const lowRisk = logs.filter(
-      (log) => getRiskLevel(log.ml_risk) === "LOW"
+      (log) => getRiskLevel(log.ml_risk) === "LOW",
     ).length;
 
     const unknownRisk = total - highRisk - mediumRisk - lowRisk;
 
     const highTrust = logs.filter(
-      (log) => Number(log.trust_score) >= 80
+      (log) => Number(log.trust_score) >= 80,
     ).length;
 
     const mediumTrust = logs.filter(
-      (log) =>
-        Number(log.trust_score) >= 50 &&
-        Number(log.trust_score) < 80
+      (log) => Number(log.trust_score) >= 50 && Number(log.trust_score) < 80,
     ).length;
 
     const lowTrust = logs.filter(
-      (log) =>
-        log.trust_score != null &&
-        Number(log.trust_score) < 50
+      (log) => log.trust_score != null && Number(log.trust_score) < 50,
     ).length;
 
     const unknownTrust = total - highTrust - mediumTrust - lowTrust;
@@ -797,10 +734,9 @@ const AnalystReports = () => {
     const applications = groupByField(
       logs.map((log) => ({
         ...log,
-        report_application:
-          log.app_name || log.application || "Unknown",
+        report_application: log.app_name || log.application || "Unknown",
       })),
-      "report_application"
+      "report_application",
     );
 
     const predictions = groupByField(logs, "prediction");
@@ -812,21 +748,13 @@ const AnalystReports = () => {
       blocked,
       unknown,
 
-      allowedPercent: total
-        ? ((allowed / total) * 100).toFixed(1)
-        : "0.0",
+      allowedPercent: total ? ((allowed / total) * 100).toFixed(1) : "0.0",
 
-      reviewPercent: total
-        ? ((review / total) * 100).toFixed(1)
-        : "0.0",
+      reviewPercent: total ? ((review / total) * 100).toFixed(1) : "0.0",
 
-      blockedPercent: total
-        ? ((blocked / total) * 100).toFixed(1)
-        : "0.0",
+      blockedPercent: total ? ((blocked / total) * 100).toFixed(1) : "0.0",
 
-      unknownPercent: total
-        ? ((unknown / total) * 100).toFixed(1)
-        : "0.0",
+      unknownPercent: total ? ((unknown / total) * 100).toFixed(1) : "0.0",
 
       highRisk,
       mediumRisk,
@@ -855,7 +783,7 @@ const AnalystReports = () => {
       uniqueDevices: devices.filter((item) => item.name !== "N/A").length,
       uniqueIPs: ips.filter((item) => item.name !== "N/A").length,
       uniqueApplications: applications.filter(
-        (item) => item.name !== "Unknown" && item.name !== "N/A"
+        (item) => item.name !== "Unknown" && item.name !== "N/A",
       ).length,
     };
   }, [logs]);
@@ -870,7 +798,7 @@ const AnalystReports = () => {
         showNotification({
           type: "error",
           message: "No access assessment data is available for the report.",
-        })
+        }),
       );
 
       return;
@@ -885,7 +813,7 @@ const AnalystReports = () => {
         showNotification({
           type: "success",
           message: "Security assessment PDF generated successfully.",
-        })
+        }),
       );
     } catch (error) {
       console.error("PDF generation failed:", error);
@@ -894,7 +822,7 @@ const AnalystReports = () => {
         showNotification({
           type: "error",
           message: "Failed to generate the security assessment PDF.",
-        })
+        }),
       );
     } finally {
       setGenerating(false);
@@ -953,14 +881,12 @@ const AnalystReports = () => {
 
         <div className="flex flex-wrap gap-2">
           <Button
-            variant="secondary"
+            variant="primary"
             onClick={() => fetchLogs(true)}
             disabled={loading || refreshing || generating}
           >
             <RefreshCw
-              className={`mr-2 h-4 w-4 ${
-                refreshing ? "animate-spin" : ""
-              }`}
+              className={`mr-2 h-4 w-4 ${refreshing ? "animate-spin" : ""}`}
             />
             Refresh
           </Button>
@@ -1015,16 +941,12 @@ const AnalystReports = () => {
               <p className="text-sm text-muted">Average ML Risk</p>
 
               <p className="mt-1 text-2xl font-semibold text-primary-text">
-                {loading
-                  ? "—"
-                  : reportStats.averageMLRisk.toFixed(2)}
+                {loading ? "—" : reportStats.averageMLRisk.toFixed(2)}
               </p>
             </div>
 
             <div>
-              <p className="text-sm text-muted">
-                High-Risk Assessments
-              </p>
+              <p className="text-sm text-muted">High-Risk Assessments</p>
 
               <p className="mt-1 text-2xl font-semibold text-blocked">
                 {loading ? "—" : reportStats.highRisk}
@@ -1043,9 +965,7 @@ const AnalystReports = () => {
               <p className="text-sm text-muted">Average Trust Score</p>
 
               <p className="mt-1 text-2xl font-semibold text-primary-text">
-                {loading
-                  ? "—"
-                  : reportStats.averageTrust.toFixed(2)}
+                {loading ? "—" : reportStats.averageTrust.toFixed(2)}
                 {!loading && (
                   <span className="ml-1 text-sm font-normal text-muted">
                     / 100
@@ -1105,9 +1025,7 @@ const AnalystReports = () => {
                 {String(index + 1).padStart(2, "0")}
               </span>
 
-              <span className="text-sm text-primary-text">
-                {section}
-              </span>
+              <span className="text-sm text-primary-text">{section}</span>
             </div>
           ))}
         </div>
@@ -1135,13 +1053,13 @@ const AnalystReports = () => {
 
           <p className="mt-1 text-xs text-muted">
             The PDF contains calculated security analytics, trust metrics,
-            threat classifications, user and device summaries, and the
-            complete available access assessment records.
+            threat classifications, user and device summaries, and the complete
+            available access assessment records.
           </p>
 
           <p className="mt-2 text-xs text-muted">
-            Report data is retrieved from the existing access logs API.
-            No additional backend endpoint is required.
+            Report data is retrieved from the existing access logs API. No
+            additional backend endpoint is required.
           </p>
         </div>
       </div>

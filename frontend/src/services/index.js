@@ -1,4 +1,3 @@
-
 export { default as userService } from "./userService";
 export { default as analyticsService } from "./analyticsService";
 export { default as authService } from "./authService";
@@ -11,3 +10,4 @@ export {
   getNotificationPreferences,
   updateSettings,
 } from "./settingsService";
+export { default as accessService } from "./accessService";

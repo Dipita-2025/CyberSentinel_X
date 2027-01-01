@@ -28,6 +28,7 @@ import {
   SecurityAnalytics,
   Approvals,
   Settings,
+  CreateUser,
 } from "../pages/admin";
 
 import {
@@ -101,6 +102,10 @@ const router = createBrowserRouter([
               {
                 path: "/admin/users",
                 element: <Users />,
+              },
+              {
+                path: "/admin/users/create",
+                element: <CreateUser />,
               },
               {
                 path: "/admin/applications",

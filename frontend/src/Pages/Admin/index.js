@@ -7,3 +7,4 @@ export { default as AccessLogs } from "./AccessLogs";
 export { default as SecurityAnalytics } from "./SecurityAnalytics";
 export { default as Approvals } from "./Approvals";
 export { default as Settings } from "./Settings";
+export { default as CreateUser } from "./CreateUser";

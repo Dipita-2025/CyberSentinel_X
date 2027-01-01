@@ -6,30 +6,47 @@ import UserStatus from "./UserStatus";
 const UserTable = ({ users = [], loading = false, onEdit }) => {
   const columns = [
     {
-      key: "id",
-      label: "ID",
-      sortable: true,
-    },
-    {
       key: "username",
       label: "Username",
       sortable: true,
+      render: (value) => value || "—",
+    },
+    {
+      key: "full_name",
+      label: "Full Name",
+      sortable: true,
+      render: (value) => value || "—",
+    },
+    {
+      key: "email",
+      label: "Email",
+      sortable: true,
+      render: (value) => value || "—",
+    },
+    {
+      key: "phone",
+      label: "Phone Number",
+      sortable: true,
+      render: (value) => value || "—",
     },
     {
       key: "role",
       label: "Role",
       sortable: true,
-      render: (value) => <span className="capitalize">{value || "—"}</span>,
+      render: (value) => (
+        <span className="capitalize">{value?.replaceAll("_", " ") || "—"}</span>
+      ),
     },
     {
-      key: "created_at",
-      label: "Created At",
-      sortable: true,
-      render: (value) => (value ? new Date(value).toLocaleString() : "—"),
+      key: "status",
+      label: "Status",
+      sortable: false,
+      render: (_, user) => <UserStatus isActive={user.is_active !== true} />,
     },
     {
       key: "actions",
-      label: "Actions",
+      label: "Action",
+      sortable: false,
       render: (_, user) => (
         <Button
           size="sm"
@@ -41,12 +58,6 @@ const UserTable = ({ users = [], loading = false, onEdit }) => {
           <span className="hidden lg:inline">Edit</span>
         </Button>
       ),
-    },
-    {
-      key: "status",
-      label: "Status",
-      sortable: false,
-      render: () => <UserStatus isActive={true} />,
     },
   ];
 

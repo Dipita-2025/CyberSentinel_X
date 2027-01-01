@@ -14,14 +14,20 @@ const UserFilters = ({
   onRoleChange,
   onClear,
 }) => {
+  const handleSearchChange = (value) => {
+    const searchValue = value?.target ? value.target.value : value;
+
+    onSearchChange(searchValue ?? "");
+  };
+
   return (
     <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
       <div className="flex-1">
         <Input
           name="search"
           value={search}
-          onChange={(e) => onSearchChange(e.target.value)}
-          placeholder="Search users..."
+          onChange={handleSearchChange}
+          placeholder="Search by username, name, email, phone or role..."
         />
       </div>
 

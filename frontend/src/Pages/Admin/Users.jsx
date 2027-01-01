@@ -1,29 +1,26 @@
-
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { useNavigate } from "react-router-dom";
+import { useDispatch } from "react-redux";
+import { Plus } from "lucide-react";
 
 import { Modal, Button } from "../../components/ui";
 import {
   UserTable,
   UserFilters,
-  UserForm,
   EditUserForm,
   UserStats,
 } from "../../features/users/components";
 
 import { userService } from "../../services";
 import { filterUsers } from "../../utils";
-import { Plus } from "lucide-react";
-
-import { useDispatch } from "react-redux";
 import { showNotification } from "../../Store/Slice/notificationSlice";
 
 const Users = () => {
+  const navigate = useNavigate();
   const dispatch = useDispatch();
 
   const [updating, setUpdating] = useState(false);
   const [selectedUser, setSelectedUser] = useState(null);
-  const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
-  const [creating, setCreating] = useState(false);
   const [users, setUsers] = useState([]);
   const [search, setSearch] = useState("");
   const [role, setRole] = useState("all");
@@ -38,8 +35,7 @@ const Users = () => {
     } catch (error) {
       dispatch(
         showNotification({
-          message:
-            error.response?.data?.detail || "Failed to fetch users.",
+          message: error.response?.data?.detail || "Failed to fetch users.",
           type: "error",
           category: "system",
         }),
@@ -58,20 +54,21 @@ const Users = () => {
   };
 
   const handleUpdateUser = async (formData) => {
-    if (!selectedUser) return;
+    // if (!selectedUser) return;
 
     try {
       setUpdating(true);
 
-      const oldUsername = selectedUser.username;
-      const newUsername = formData.username.trim();
+      // const oldUsername = selectedUser.username;
+      // const newUsername = formData.username.trim();
 
-      if (newUsername !== oldUsername) {
-        await userService.updateUsername(oldUsername, newUsername);
-      }
+      // if (newUsername !== oldUsername) {
+      //   await userService.updateUsername(oldUsername, newUsername);
+      // }
 
+      console.log(formData.role);
       if (formData.role !== selectedUser.role) {
-        await userService.updateUserRole(newUsername, formData.role);
+        await userService.updateUserRole(formData.username, formData.role);
       }
 
       setSelectedUser(null);
@@ -86,6 +83,7 @@ const Users = () => {
       );
     } catch (error) {
       const detail = error.response?.data?.detail;
+      console.log(error);
 
       const errorMessage = Array.isArray(detail)
         ? detail.map((item) => item.msg).join(", ")
@@ -105,35 +103,6 @@ const Users = () => {
     }
   };
 
-  const handleCreateUser = async (formData) => {
-    try {
-      setCreating(true);
-
-      await userService.createUser(formData);
-
-      setIsCreateModalOpen(false);
-      await fetchUsers();
-
-      dispatch(
-        showNotification({
-          message: "User created successfully.",
-          type: "success",
-          category: "system",
-        }),
-      );
-    } catch (error) {
-      dispatch(
-        showNotification({
-          message: error.response?.data?.detail || "Failed to create user.",
-          type: "error",
-          category: "system",
-        }),
-      );
-    } finally {
-      setCreating(false);
-    }
-  };
-
   const filteredUsers = useMemo(
     () => filterUsers(users, search, role),
     [users, search, role],
@@ -146,18 +115,15 @@ const Users = () => {
 
   return (
     <div className="space-y-6">
-      {/* User Summary */}
       <UserStats users={users} />
 
-      {/* Create User */}
       <div className="flex justify-end">
-        <Button onClick={() => setIsCreateModalOpen(true)}>
+        <Button onClick={() => navigate("/admin/users/create")}>
           <Plus size={18} strokeWidth={3} />
           <span>Create User</span>
         </Button>
       </div>
 
-      {/* User Filters */}
       <UserFilters
         search={search}
         onSearchChange={setSearch}
@@ -166,23 +132,13 @@ const Users = () => {
         onClear={handleClearFilters}
       />
 
-      {/* User Table */}
       <UserTable
         users={filteredUsers}
         loading={loading}
         onEdit={handleEditUser}
       />
 
-      <Modal
-        isOpen={isCreateModalOpen}
-        onClose={() => setIsCreateModalOpen(false)}
-        title="Create New User"
-        description="Add a new user and assign an appropriate role."
-        size="md"
-      >
-        <UserForm onSubmit={handleCreateUser} loading={creating} />
-      </Modal>
-
+      {/* Edit User Modal - retained */}
       <Modal
         isOpen={Boolean(selectedUser)}
         onClose={() => setSelectedUser(null)}
